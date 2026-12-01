@@ -11,7 +11,7 @@
  *   G_ETIQUETADO  → códigos ya etiquetados por ubicación (para avisar si algo cambia)
  */
 var GS = { CFG: 'G_CONFIG', REG: 'G_REGLAS', CAT: 'G_CATALOGO', RUB: 'G_RUBROS', EQ: 'G_EQUIVALENCIAS', INV: 'G_INVENTARIO', RESP: 'RESPONSABLES', ACT: 'ACTAS', TXT: 'G_TEXTOS', ETQ: 'G_ETIQUETADO',
-  PER: 'PERSONAS', TRA: 'TRASLADOS', NOT: 'G_NOTAS', PLA: 'G_PLANTILLAS', JUS: 'G_JUSTIFICACIONES', EXT: 'G_CODIGOS_AGREGADOS', CAR: 'G_CARGO_SIGES' };
+  PER: 'PERSONAS', TRA: 'TRASLADOS', NOT: 'G_NOTAS', PLA: 'G_PLANTILLAS', JUS: 'G_JUSTIFICACIONES', EXT: 'G_CODIGOS_AGREGADOS', CAR: 'G_CARGO_SIGES', DEC: 'G_DECISIONES' };
 var G_HEAD = {
   G_CONFIG: ['Clave', 'Valor', 'Qué es'],
   G_REGLAS: ['Tipo', 'Valor 1', 'Valor 2', 'Nota'],
@@ -28,6 +28,7 @@ var G_HEAD = {
   G_JUSTIFICACIONES: ['Código', 'Justificación', 'Por', 'Fecha'],
   G_CODIGOS_AGREGADOS: ['Código', 'Ubicación donde está', 'Fecha adquisición', 'Valor', 'Serie', 'Observación', 'Agregado por', 'Fecha de registro'],
   G_CARGO_SIGES: ['Clave', 'Tipo', 'Datos (no editar)', 'Modificado por', 'Fecha'],
+  G_DECISIONES: ['Clave', 'Decisión', 'Nota', 'Por', 'Fecha'],
   G_TEXTOS: ['Clave', 'Texto', 'Para qué sirve'],
   G_ETIQUETADO: ['Ubicación', 'Fecha', 'Por', 'Códigos (no editar)']
 };
@@ -161,7 +162,7 @@ function appUrl_() { try { return ScriptApp.getService().getUrl() || ''; } catch
 function api_g_data(tok, knownG) {
   var t0 = Date.now(), u = auth_(tok, 'Supervisor'), gv = getKey_('gver');
   var out = { me: userPublic_(u), gver: gv, regs: gRegs_(), locs: locsOut_(), resp: gResp_(), actas: gActas_(), textos: gTextos_(), etq: gEtq_(),
-    personas: gPersonas_(), traslados: gTraslados_(), notas: gNotas_(u), plantillas: gPlantillas_(), justif: gJustif_(), cargo: gCargo_(),
+    personas: gPersonas_(), traslados: gTraslados_(), notas: gNotas_(u), plantillas: gPlantillas_(), justif: gJustif_(), dec: gDec_(), cargo: gCargo_(),
     url: appUrl_(), ssId: ss_().getId(), now: Date.now() };
   if (knownG !== gv) out.base = gBase_();
   out.ms = Date.now() - t0;
@@ -666,6 +667,31 @@ function api_g_justif(tok, code, text) {
     if (at > 0) sh.getRange(at, 1, 1, 4).setValues([[code, t, t ? u.nombre : '', t ? new Date() : '']]);
     log_(u, 'Gestión: justificación de faltante', code, t || '(borrada)', u.dev);
     return { ok: true, justif: gJustif_() };
+  });
+}
+/** Decisiones de confirmación por código (descargo / eliminación con carta / conservar / reasignar) y códigos asignados a bienes sin código. */
+var DEC_OK = ['conservar', 'reasignar', 'descargo', 'eliminar', 'codigo'];
+function gDec_() { var o = {}; gRows_(GS.DEC).forEach(function (r) { var k = str_(r[0]).trim(); if (k) o[k] = { d: str_(r[1]), n: str_(r[2]), por: str_(r[3]), f: ms_(r[4]) }; }); return o; }
+function api_g_decSet(tok, list) {
+  var u = auth_(tok, 'Supervisor');
+  if (!list || !list.length) return { ok: true, dec: gDec_() };
+  if (list.length > 3000) throw valErr_('Demasiados cambios a la vez.');
+  return withLock_(function () {
+    var sh = gSheet_(GS.DEC), rows = gRows_(GS.DEC), at = {}, now = new Date(), nuevos = [], n = 0;
+    rows.forEach(function (r, i) { at[str_(r[0]).trim()] = i; });
+    list.forEach(function (x) {
+      var k = String((x && x.k) || '').trim().slice(0, 80), d = String((x && x.d) || '').trim(), nota = String((x && x.n) || '').trim().slice(0, 200);
+      if (!k) return;
+      if (d && DEC_OK.indexOf(d) < 0) throw valErr_('Decisión no válida: ' + d);
+      var row = d ? [k, d, nota, u.nombre, now] : null;
+      if (at[k] != null) { rows[at[k]] = row || ['', '', '', '', '']; n++; }
+      else if (row) { rows.push(row); at[k] = rows.length - 1; n++; }
+    });
+    rows = rows.filter(function (r) { return str_(r[0]).trim(); });
+    sh.getRange(1, 1, sh.getMaxRows(), 1).setNumberFormat('@');
+    gWrite_(GS.DEC, rows);
+    log_(u, 'Gestión: confirmación de códigos', '', n + ' decisión(es)', u.dev);
+    return { ok: true, dec: gDec_() };
   });
 }
 /** Sube la foto o PDF del acta firmada y la vincula a todos los juegos de ese folio. */
