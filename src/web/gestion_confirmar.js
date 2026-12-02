@@ -32,6 +32,13 @@ function cfVisible() {
     && (s.solo === 'todos' || (s.solo === 'pend' ? !cfConf(it) : cfConf(it)));
   return { all: A, list: A.filter(it => (!s.fam || it.o.blk === s.fam) && f(it)), fam: f };
 }
+/** Redibuja sin mover la lista de familias de la izquierda ni la pantalla. */
+function cfRender() {
+  const f = $('.cffam'), st = f ? f.scrollTop : 0, y = scrollY;
+  render();
+  const g = $('.cffam'); if (g) g.scrollTop = st;
+  scrollTo(0, y);
+}
 const cfSeg = it => { const e = cfEff(it); return '<span class="cfseg">' + CF_DEC.map(([d, t, k]) => `<button type="button" class="${e === d ? 'on ' + k : ''}" data-act="cfD" data-k="${esc(it.o.code)}" data-d="${d}" title="${d === 'eliminar' ? 'Eliminar el código con carta al ministerio' : t}">${t}</button>`).join('') + '</span>'; };
 
 MODS.confirmar = {
@@ -100,18 +107,18 @@ MODS.confirmar = {
 async function cfSave(list) {
   const D0 = cfDecs(), prev = {};
   list.forEach(x => { prev[x.k] = D0[x.k]; D0[x.k] = x.d ? { d: x.d, n: x.n || '', por: ME.nombre || '', f: Date.now() } : undefined; if (!x.d) delete D0[x.k]; });
-  render();
+  cfRender();
   try { const r = await api('api_g_decSet', list); D.dec = r.dec; }
   catch (e) { list.forEach(x => { if (prev[x.k]) D0[x.k] = prev[x.k]; else delete D0[x.k]; }); toast(errMsg(e), true); }
-  recompute(); render();   // las decisiones (Reasignar / Descargo / Eliminar) cambian qué códigos se reciclan
+  recompute(); cfRender();   // las decisiones (Reasignar / Descargo / Eliminar) cambian qué códigos se reciclan
 }
 Object.assign(ACT, {
   cfTab: b => { UI.conf.tab = b.dataset.t; UI.conf.fam = ''; UI.conf.sel = {}; UI.conf.lim = 150; UI.conf.q = ''; render(); },
-  cfFam: b => { UI.conf.fam = b.dataset.b; UI.conf.sel = {}; UI.conf.lim = 150; render(); },
-  cfSel: b => { const k = b.dataset.k; if (UI.conf.sel[k]) delete UI.conf.sel[k]; else UI.conf.sel[k] = 1; render(); },
-  cfSelAll: () => { cfVisible().list.forEach(it => UI.conf.sel[it.o.code] = 1); render(); },
-  cfSelNo: () => { UI.conf.sel = {}; render(); },
-  cfMore: () => { UI.conf.lim += 300; render(); },
+  cfFam: b => { UI.conf.fam = b.dataset.b; UI.conf.sel = {}; UI.conf.lim = 150; cfRender(); },
+  cfSel: b => { const k = b.dataset.k; if (UI.conf.sel[k]) delete UI.conf.sel[k]; else UI.conf.sel[k] = 1; cfRender(); },
+  cfSelAll: () => { cfVisible().list.forEach(it => UI.conf.sel[it.o.code] = 1); cfRender(); },
+  cfSelNo: () => { UI.conf.sel = {}; cfRender(); },
+  cfMore: () => { UI.conf.lim += 300; cfRender(); },
   cfD: b => cfSave([{ k: b.dataset.k, d: b.dataset.d }]),
   cfOk: b => { const it = cfData().items.find(x => x.o.code === b.dataset.k); if (!it) return; cfSave([{ k: it.o.code, d: cfConf(it) ? '' : cfEff(it) }]); },
   cfBulk: b => {
@@ -129,8 +136,8 @@ Object.assign(ACT, {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = (d === 'eliminar' ? 'Eliminacion_con_carta' : 'Descargo') + '_' + new Date().toISOString().slice(0, 10) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 });
-INP.cfQ = debounce(el => { UI.conf.q = el.value; UI.conf.lim = 150; const pos = el.selectionStart; render(); const n = $('[data-in="cfQ"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } }, 250);
-INP.cfSolo = el => { UI.conf.solo = el.value; UI.conf.lim = 150; render(); };
+INP.cfQ = debounce(el => { UI.conf.q = el.value; UI.conf.lim = 150; const pos = el.selectionStart; cfRender(); const n = $('[data-in="cfQ"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } }, 250);
+INP.cfSolo = el => { UI.conf.solo = el.value; UI.conf.lim = 150; cfRender(); };
 INP.cfCod = el => {
   const v = el.value.trim().toUpperCase();
   if (v && !/^\d{5}-\d{4}-\d{4}$/.test(v)) { toast('El código debe verse así: 11674-1102-0001', true); return; }
