@@ -72,7 +72,7 @@ async function load(quiet) {
   const t1 = performance.now();
   if (r.base) { BASE = r.base; try { localStorage.setItem('gbase', JSON.stringify({ gver: r.gver, base: r.base })); } catch (e) { try { localStorage.removeItem('gbase'); } catch (e2) {} } }
   else BASE = cached.base;
-  D = r; ME = r.me;
+  D = r; ME = r.me; D.fullAt = Date.now();
   recompute();
   D.loadedAt = Date.now();
   // tiempos de la última carga (se ven en Configuración › Sistema)
@@ -81,6 +81,32 @@ async function load(quiet) {
   // copia local para abrir al instante la próxima vez (los datos siguen viniendo de Drive)
   try { const snap = Object.assign({}, r); delete snap.base; snap.gver = r.gver; localStorage.setItem('gsnap', JSON.stringify({ t: Date.now(), d: snap })); } catch (e) { try { localStorage.removeItem('gsnap'); } catch (e2) {} }
   setSync('ok', 'Sincronizado con la app de captura · ' + dt(D.now).slice(-5));
+}
+/** Actualización rápida: trae solo lo que cambió en Drive (o nada). Devuelve 'same' | 'delta' | 'full'. */
+let FASTING = null;
+async function fastRefresh() {
+  if (FASTING) return FASTING;
+  return FASTING = (async () => {
+    try {
+      if (!D || !D.since || Date.now() - (D.fullAt || 0) > 600000) { await load(); return 'full'; }
+      const r = await api('api_g_delta', { since: D.since, ver: D.ver, fullVer: D.fullVer, locVer: D.locVer, gver: D.gver });
+      if (r.reload) { await load(); return 'full'; }
+      D.loadedAt = Date.now();
+      if (r.same) { setSync('ok', 'Sincronizado con la app de captura · ' + dt(r.now).slice(-5)); return 'same'; }
+      const t0 = performance.now(), idx = new Map(D.regs.map((g, i) => [g.id, i])), borrar = new Set(), nuevos = [];
+      (r.rows || []).forEach(g => {
+        if (g.del) { borrar.add(g.id); return; }
+        if (idx.has(g.id)) { D.regs[idx.get(g.id)] = g; borrar.delete(g.id); } else nuevos.push(g);
+      });
+      D.regs = D.regs.filter(g => !(borrar.has(g.id))).concat(nuevos.filter(g => !borrar.has(g.id)));
+      if (r.locs) D.locs = r.locs;
+      D.ver = r.ver; D.fullVer = r.fullVer; D.locVer = r.locVer; D.since = r.since; D.now = r.now; if (r.me) { D.me = r.me; ME = r.me; }
+      recompute();
+      window.CARGA = Object.assign(window.CARGA || {}, { total: Math.round(performance.now() - t0), calculo: R.ms || 0, delta: (r.rows || []).length, fast: true });
+      setSync('ok', 'Sincronizado con la app de captura · ' + dt(r.now).slice(-5));
+      return 'delta';
+    } finally { FASTING = null; }
+  })();
 }
 function recompute() {
   const t0 = performance.now();
@@ -158,7 +184,7 @@ function render() {
   if (MODS[MOD].after) MODS[MOD].after();
 }
 const ACT = {
-  refresh: async () => { try { await load(); render(); toast('Datos actualizados'); } catch (e) { setSync('err', 'Sin actualizar'); toast(errMsg(e), true); } },
+  refresh: async () => { try { const k = await fastRefresh(); if (k !== 'same') render(); toast(k === 'same' ? 'Sin cambios nuevos' : 'Datos actualizados'); } catch (e) { setSync('err', 'Sin actualizar'); toast(errMsg(e), true); } },
   search: () => openSearch(), bloc: () => toggleBloc(),
   go: b => { if (b.dataset.u != null && b.dataset.m === 'conteo') { UI.conteo.u = b.dataset.u; UI.conteo.sel = b.dataset.row ? +b.dataset.row : null; } if (b.dataset.m === 'codigos' && b.dataset.u != null) UI.codigos.u = b.dataset.u; go(b.dataset.m); },
   etqChanges: () => modal(`<h2>Códigos que cambiaron después de etiquetar</h2><p class="hint">La numeración depende del orden de conteo (ubicación y bloque). Un registro nuevo en una ubicación anterior corre los números de las siguientes. Corrija el registro o vuelva a imprimir las etiquetas de esa ubicación y márquela de nuevo.</p>

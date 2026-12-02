@@ -135,11 +135,12 @@ function gBase_() {
   return b;
 }
 function blkOrKey_(v) { var s = str_(v).trim(); return /^\d{1,4}$/.test(s) ? blk_(s) : s; }
+function gRegMap_(r) {
+  return { id: r.id, fecha: r.fecha, ubic: r.ubic, blk: r.blk, desc: r.desc, etq: r.etq, b: r.b, r: r.r, m: r.m, marca: r.marca, modelo: r.modelo, serie: r.serie,
+    obs: r.obs, revisar: r.revisar, motivo: r.motivo, inst: r.inst, cont: r.cont, creado: r.creado, ts: r.ts, fotos: r.fotos };
+}
 function gRegs_() {
-  return rows_(SH.REG, NREG).filter(function (r) { return str_(r[0]); }).map(regOut_).filter(function (r) { return !r.del; }).map(function (r) {
-    return { id: r.id, fecha: r.fecha, ubic: r.ubic, blk: r.blk, desc: r.desc, etq: r.etq, b: r.b, r: r.r, m: r.m, marca: r.marca, modelo: r.modelo, serie: r.serie,
-      obs: r.obs, revisar: r.revisar, motivo: r.motivo, inst: r.inst, cont: r.cont, creado: r.creado, ts: r.ts, fotos: r.fotos };
-  });
+  return rows_(SH.REG, NREG).filter(function (r) { return str_(r[0]); }).map(regOut_).filter(function (r) { return !r.del; }).map(gRegMap_);
 }
 function gResp_() {
   return gRows_(GS.RESP).filter(function (r) { return str_(r[0]).trim() && str_(r[1]).trim(); }).map(function (r, i) {
@@ -162,11 +163,28 @@ function appUrl_() { try { return ScriptApp.getService().getUrl() || ''; } catch
 /** Todo lo que necesita el módulo. Los datos base (inventario, catálogo…) solo viajan si cambiaron. */
 function api_g_data(tok, knownG) {
   var t0 = Date.now(), u = auth_(tok, 'Supervisor'), gv = getKey_('gver');
-  var out = { me: userPublic_(u), gver: gv, regs: gRegs_(), locs: locsOut_(), resp: gResp_(), actas: gActas_(), textos: gTextos_(), etq: gEtq_(),
+  var vv = ver_(), fv = getKey_('fullver'), lv = getKey_('locver');   // versiones leídas ANTES de las hojas: si algo cambia durante la lectura, la siguiente revisión lo trae
+  var out = { me: userPublic_(u), gver: gv, ver: vv, fullVer: fv, locVer: lv, since: t0 - 3000, regs: gRegs_(), locs: locsOut_(), resp: gResp_(), actas: gActas_(), textos: gTextos_(), etq: gEtq_(),
     personas: gPersonas_(), traslados: gTraslados_(), notas: gNotas_(u), plantillas: gPlantillas_(), justif: gJustif_(), dec: gDec_(), fij: gFij_(), cargo: gCargo_(),
     url: appUrl_(), ssId: ss_().getId(), now: Date.now() };
   if (knownG !== gv) out.base = gBase_();
   out.ms = Date.now() - t0;
+  return out;
+}
+/**
+ * Actualización rápida: solo los registros y ubicaciones que cambiaron desde la última carga.
+ * q = {since, ver, fullVer, locVer, gver}. Sin cambios responde {same:true} sin leer ninguna hoja;
+ * si cambió algo de Gestión (reglas, catálogo, importación…) responde {reload:true} para que el cliente haga la carga completa.
+ */
+function api_g_delta(tok, q) {
+  var u = auth_(tok, 'Supervisor');
+  q = (q && typeof q === 'object') ? q : {};
+  var gv = getKey_('gver'), vv = ver_(), fv = getKey_('fullver'), lv = getKey_('locver'), now = Date.now();
+  if (!q.since || q.gver !== gv || q.fullVer !== fv) return { reload: true };
+  if (q.ver === vv && q.locVer === lv) return { same: true, now: now };
+  var out = { now: now, since: now - 3000, ver: vv, fullVer: fv, locVer: lv, me: userPublic_(u) };
+  out.rows = changedRows_(Number(q.since) || 0).map(function (r) { return r.del ? { id: r.id, del: true } : gRegMap_(r); });
+  if (q.locVer !== lv) out.locs = locsOut_();
   return out;
 }
 /** Importa los datos base desde el Excel v10 (el navegador lee el archivo y envía solo los datos). */

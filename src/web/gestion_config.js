@@ -238,6 +238,14 @@ function editando() {
   return (UI.cat && UI.cat.ce && UI.cat.ce.on) || !!(EQED || RCED);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && D && Date.now() - (D.loadedAt || 0) > 120000 && !$('#app').hidden) ACT.refresh(); });
+/* Revisión automática: cada 10 s pregunta (muy liviano) si la app de captura guardó algo y trae solo lo nuevo */
+setInterval(async () => {
+  if (!D || !window.__ready || $('#app').hidden || document.visibilityState !== 'visible' || FASTING) return;
+  try {
+    const k = await fastRefresh();
+    if (k !== 'same') { if (editando()) { setSync('ok', 'Hay datos nuevos · toque ↻'); return; } const y = scrollY; render(); scrollTo(0, y); }
+  } catch (e) { if (!isAuth(e)) setSync('err', 'Sin actualizar'); }
+}, 10000);
 window.start = start;
 if (TOKEN) start(); else showLogin();
 
