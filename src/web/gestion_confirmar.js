@@ -103,7 +103,7 @@ async function cfSave(list) {
   render();
   try { const r = await api('api_g_decSet', list); D.dec = r.dec; }
   catch (e) { list.forEach(x => { if (prev[x.k]) D0[x.k] = prev[x.k]; else delete D0[x.k]; }); toast(errMsg(e), true); }
-  render();
+  recompute(); render();   // las decisiones (Reasignar / Descargo / Eliminar) cambian qué códigos se reciclan
 }
 Object.assign(ACT, {
   cfTab: b => { UI.conf.tab = b.dataset.t; UI.conf.fam = ''; UI.conf.sel = {}; UI.conf.lim = 150; UI.conf.q = ''; render(); },

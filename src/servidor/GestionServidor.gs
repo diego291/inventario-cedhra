@@ -368,7 +368,7 @@ function api_g_foto(tok, id) { auth_(tok, 'Supervisor'); return api_getImage(tok
 function api_g_exportar(tok) {
   var u = auth_(tok, 'Supervisor');
   var base = gBase_(); if (!base.inv.length) throw valErr_('Primero importe los datos base del Excel v10 (Configuración → Importar).');
-  var R = Motor.compute(Motor.fromApp(base, gRegs_(), locsOut_()));
+  var R = Motor.compute(Motor.fromApp(base, gRegs_(), locsOut_(), gDec_()));
   var U = Motor.util, name = 'Resultados ' + (base.cfg.periodo || 'conteo') + ' · ' + Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HHmm');
   var out = SpreadsheetApp.create(name);
   var put = function (title, head, rows, first) {
@@ -403,7 +403,7 @@ function api_g_exportar(tok) {
 /** Diagnóstico desde el editor: calcula todo con los datos actuales. */
 function probarGestion() {
   var t = Date.now(), base = gBase_(), regs = gRegs_();
-  var R = Motor.compute(Motor.fromApp(base, regs, locsOut_()));
+  var R = Motor.compute(Motor.fromApp(base, regs, locsOut_(), gDec_()));
   Logger.log('Inventario: ' + base.inv.length + ' · catálogo: ' + base.cat.length + ' · registros: ' + regs.length + ' · códigos asignados: ' + R.cod.length + ' · ' + (Date.now() - t) + ' ms');
 }
 

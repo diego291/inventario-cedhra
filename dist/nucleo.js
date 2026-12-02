@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.16.0';
+var NUCLEO_VERSION = '9.17.0';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -1001,12 +1001,14 @@ var Motor = (function () {
     function esNo99(x) { return no99 && /99$/.test(S(x).trim()); }
     var npSet = {}; (input.np || []).forEach(function (p) { if (S(p[0]) !== '' && S(p[1]) !== '') npSet[U(trim(p[0])) + '|' + U(p[1])] = 1; });   // (extensión de la app) "Numerar primero": ubicación|bloque
     var rcMap = {}; (input.rc || []).forEach(function (p) { if (S(p[0]) !== '' && !(U(p[0]) in rcMap)) rcMap[U(p[0])] = S(p[1]); });
+    var relSet = input.rel || {}, exclSet = input.excl || {};   // (extensión de la app) decisiones confirmadas: rel = liberar reservado, excl = no reciclar (descargo/eliminar)
     var consDesde = S(cfg.consDesde).slice(0, 10), consSerie = S(cfg.consSerie) === 'Sí';
     inv.forEach(function (o) {
       // Y ¿RESERVADO?
       if (o.manual === 'No') o.Y = '';
       else o.Y = (o.manual === 'Sí' || (consDesde !== '' && /^\d{4}-\d\d-\d\d$/.test(consDesde) && o.fecha >= consDesde) ||
         (consSerie && o.serie.length > 0) || consSet[U(o.blk)] || consSet[U(o.N)]) ? 'Sí' : '';
+      if (relSet[U(o.code)] && !o.extra) o.Y = '';   // (extensión de la app) decisión "Reasignar": se libera un código reservado para reciclarlo
       // AF Familia correcta (corrección de familia)
       o.AF = (U(o.blk) in rcMap) ? rcMap[U(o.blk)] : '';
     });
@@ -1097,7 +1099,7 @@ var Motor = (function () {
       if (r.AJ >= 0 && r.AK >= 0) for (var i = r.AJ; i <= r.AK; i++) inv[i].X++;
       if (r.AO >= 0 && r.AR && r.AF > 0) inv[r.AO].AE++;
     });
-    inv.forEach(function (o) { o.Z = (o.X > 0 || o.Y === 'Sí' || o.AE > 0 || o.AF !== '') ? 1 : 0; });
+    inv.forEach(function (o) { o.Z = (o.X > 0 || o.Y === 'Sí' || o.AE > 0 || o.AF !== '' || exclSet[U(o.code)]) ? 1 : 0; });
     var abIdx = {}, freeCount = {};
     Object.keys(byN).forEach(function (k) {
       var g = byN[k];
@@ -1384,8 +1386,10 @@ var Motor = (function () {
    * regs = REGISTROS de la app de captura (sin eliminados).
    * Orden de filas: ubicaciones de la lista (las nuevas al final) y dentro de cada una por hora de creación.
    */
-  function fromApp(base, regs, locs) {
+  function fromApp(base, regs, locs, dec) {
     locs = locs || [];
+    var rel = {}, excl = {};
+    Object.keys(dec || {}).forEach(function (k) { var d = dec[k] && dec[k].d; if (!/^\d{5}-\d{4}-\d{4}$/.test(k)) return; if (d === 'reasignar') rel[U(k)] = 1; else if (d === 'descargo' || d === 'eliminar') excl[U(k)] = 1; });
     var lista = locs.filter(function (l) { return !l.nueva; }).concat(locs.filter(function (l) { return l.nueva; }));
     var ord = {}; lista.forEach(function (l, i) { var k = U(trim(l.n)); if (!(k in ord)) ord[k] = i; });
     var catD = {}; (base.cat || []).forEach(function (c) { var k = S(c.c); if (k !== '' && !(k in catD)) catD[k] = S(c.inst) !== '' ? S(c.inst) : S(c.manual); });
@@ -1406,7 +1410,7 @@ var Motor = (function () {
       };
     });
     var ubic = lista.map(function (l) { return { n: trim(l.n), tipo: S(l.t), edif: S(l.z), resp: S(l.r), activa: (l.a === false || l.a === 'No') ? 'No' : 'Sí' }; });
-    return { cfg: base.cfg || {}, ubic: ubic, consBlq: base.consBlq || [], rc: base.rc || [], np: base.np || [], no99: S((base.cfg || {}).reciclar99) !== 'Sí', cat: base.cat || [], rubros: base.rubros || [], eq: base.eq || [], inv: (base.inv || []).concat((base.extra || []).map(function (x) {
+    return { rel: rel, excl: excl, cfg: base.cfg || {}, ubic: ubic, consBlq: base.consBlq || [], rc: base.rc || [], np: base.np || [], no99: S((base.cfg || {}).reciclar99) !== 'Sí', cat: base.cat || [], rubros: base.rubros || [], eq: base.eq || [], inv: (base.inv || []).concat((base.extra || []).map(function (x) {
       var c = S(x.code).toUpperCase();
       return { code: c, inst: c.slice(0, 5), blk: c.slice(6, 10), correl: Nn(c.slice(11)), desc: catD[c.slice(6, 10)] || '', marca: '', modelo: '', serie: S(x.serie),
         fecha: S(x.fecha).slice(0, 10), valor: Nn(x.valor), calidad: '', asig: S(x.ubic), manual: 'Sí', reqU: S(x.ubic), extra: true };
@@ -1787,7 +1791,7 @@ function api_g_foto(tok, id) { auth_(tok, 'Supervisor'); return api_getImage(tok
 function api_g_exportar(tok) {
   var u = auth_(tok, 'Supervisor');
   var base = gBase_(); if (!base.inv.length) throw valErr_('Primero importe los datos base del Excel v10 (Configuración → Importar).');
-  var R = Motor.compute(Motor.fromApp(base, gRegs_(), locsOut_()));
+  var R = Motor.compute(Motor.fromApp(base, gRegs_(), locsOut_(), gDec_()));
   var U = Motor.util, name = 'Resultados ' + (base.cfg.periodo || 'conteo') + ' · ' + Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HHmm');
   var out = SpreadsheetApp.create(name);
   var put = function (title, head, rows, first) {
@@ -1822,7 +1826,7 @@ function api_g_exportar(tok) {
 /** Diagnóstico desde el editor: calcula todo con los datos actuales. */
 function probarGestion() {
   var t = Date.now(), base = gBase_(), regs = gRegs_();
-  var R = Motor.compute(Motor.fromApp(base, regs, locsOut_()));
+  var R = Motor.compute(Motor.fromApp(base, regs, locsOut_(), gDec_()));
   Logger.log('Inventario: ' + base.inv.length + ' · catálogo: ' + base.cat.length + ' · registros: ' + regs.length + ' · códigos asignados: ' + R.cod.length + ' · ' + (Date.now() - t) + ' ms');
 }
 

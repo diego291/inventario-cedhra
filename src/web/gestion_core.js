@@ -84,7 +84,7 @@ async function load(quiet) {
 }
 function recompute() {
   const t0 = performance.now();
-  R = Motor.compute(Motor.fromApp(BASE, D.regs, D.locs));
+  R = Motor.compute(Motor.fromApp(BASE, D.regs, D.locs, D.dec));
   derive();
   R.ms = Math.round(performance.now() - t0);
 }
