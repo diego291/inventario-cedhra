@@ -284,6 +284,18 @@ function cgHead(A) {
     <div class="row" style="gap:8px"><span class="chip ${pl ? 'ok' : 'bad'}" title="${pl ? esc(pl.name + ' · ' + dt(pl.t)) : 'Falta subir la plantilla'}">${pl ? '✔ Plantilla SIGES' : '✕ Falta la plantilla'}</span><button class="btn sm" type="button" data-act="cgAjustes">⚙ Ajustes</button></div></div>
     <div class="tabs"><button type="button" data-act="cgTab" data-v="lotes" class="${UI.cargo.tab === 'lotes' ? 'on' : ''}">1 · Llenar por lote</button><button type="button" data-act="cgTab" data-v="fam" class="${UI.cargo.tab === 'fam' ? 'on' : ''}">2 · Valores por familia</button><button type="button" data-act="cgTab" data-v="rev" class="${UI.cargo.tab === 'rev' ? 'on' : ''}">3 · Revisar y descargar${A.err ? ` <span class="chip bad" style="margin-left:4px">${fmtN(A.err)}</span>` : ''}</button></div>`;
 }
+/** Familias 99 («Otros no incluidos»): qué es cada cosa, agrupando por lo escrito en observaciones del conteo. */
+function cgQueSon(g) {
+  const M = new Map();
+  g.lotes.forEach(L => { const ld = cgD().lote[L.key] || {}, txt = String(ld.desc || L.obs || '').trim(), k = txt ? norm(txt) : '';
+    let o = M.get(k); if (!o) M.set(k, o = { txt, n: 0, lotes: 0, ub: new Map(), rg: [] });
+    o.n += L.items.length; o.lotes++; o.ub.set(L.ubic, (o.ub.get(L.ubic) || 0) + L.items.length); o.rg.push(cgRange(L)); });
+  const L = [...M.values()].sort((a, b) => (a.txt ? 0 : 1) - (b.txt ? 0 : 1) || b.n - a.n), sd = L.find(o => !o.txt);
+  const rows = L.map(o => `<tr><td>${o.txt ? esc(o.txt) : '<span style="color:var(--bad)">⚠ Sin detalle en observaciones</span>'}</td><td class="n"><b>${fmtN(o.n)}</b></td><td>${[...o.ub].slice(0, 4).map(([u, n]) => esc(u) + ' (' + n + ')').join(', ')}${o.ub.size > 4 ? ' …' : ''}</td><td class="code" style="font-size:11px">${esc(o.rg.slice(0, 2).join(' · '))}${o.rg.length > 2 ? ' …' : ''}</td></tr>`).join('');
+  return `<details class="cgfr" open style="margin:2px 14px 6px"><summary style="cursor:pointer"><b>📝 Qué es cada cosa</b> · ${fmtN(L.length - (sd ? 1 : 0))} tipo${L.length - (sd ? 1 : 0) === 1 ? '' : 's'} distinto${L.length - (sd ? 1 : 0) === 1 ? '' : 's'} (según lo escrito en observaciones del conteo)${sd ? ` · <span style="color:var(--bad)">${fmtN(sd.n)} sin detalle</span>` : ''}</summary>
+    <div class="tw"><table class="t"><thead><tr><th>Qué es</th><th class="n">Bienes</th><th>Ubicación</th><th>Códigos</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="row" style="gap:8px;margin-top:6px"><span class="hint">Esta familia mezcla bienes distintos. Si el valor o la fecha cambian de uno a otro, llénelos por lote.</span><button type="button" class="btn sm" data-act="cgIrLotes" data-b="${esc(g.blk)}">Llenar por lote →</button></div></details>`;
+}
 /** Cómo se han registrado los bienes ya llenados: por familia, por rubro y en todo el cargo (cuenta bienes, no lotes). */
 function cgUso(A) {
   const mk = () => ({ n: 0, forma: new Map(), fuente: new Map(), est: new Map(), obs: new Map() }), T = { fam: new Map(), rub: new Map(), all: mk() };
@@ -349,6 +361,7 @@ MODS.cargo = {
           <div class="cgfb">${sug ? `<button type="button" class="btn sm" data-act="cgFamRef" data-b="${k}" title="Llenar con la referencia">↳ Ref.</button>` : ''}<button type="button" class="btn sm pri" data-act="cgFamAp" data-b="${k}">Aplicar a ${fmtN(g.n)}</button></div></div>
         ${errs ? `<div class="cgfe">${errs}</div>` : ''}
         <div class="cgfr hint">📊 <b>En SIGES:</b> ${vtxt}${par ? ` · <b>Parecida:</b> ${par}` : ''}</div>
+        ${/99$/.test(String(g.blk)) ? cgQueSon(g) : ''}
         ${(() => { const uu = US.pick(g.blk); return uu ? `<div class="cgfr hint">🗂 <b>Cómo se ha registrado en ${esc(uu.tier)}</b> (${fmtN(uu.n)} bienes): ${cgUsoTxt(uu)} <button type="button" class="btn sm" data-act="cgFamUso" data-b="${k}">Usar</button></div>` : ''; })()}
         <div class="cgh2">
           ${f('Fecha adquisición', `<input type="date" class="cgfi" value="${esc(st.fecha || '')}" placeholder="${esc(tope)}" ${inp('fecha')}>`)}
@@ -458,6 +471,7 @@ Object.assign(ACT, {
     const st = UI.cargo.fam[b.dataset.b] = Object.assign({}, UI.cargo.fam[b.dataset.b]);
     if (o.valor != null) st.valor = Math.round(o.valor * 100) / 100; if (o.fecha) st.fecha = o.fecha; if (o.forma) st.forma = o.forma; if (o.fuente) st.fuente = o.fuente; render();
   },
+  cgIrLotes: b => { const u = UI.cargo; u.tab = 'lotes'; u.rub = String(b.dataset.b).slice(0, 2); u.blk = b.dataset.b; u.lim = 40; render(); window.scrollTo({ top: 0 }); },
   cgFamUso: b => {
     const uu = cgUso(MODS.cargo.A || cgAll()).pick(b.dataset.b); if (!uu) return;
     const st = UI.cargo.fam[b.dataset.b] = Object.assign({}, UI.cargo.fam[b.dataset.b]);
