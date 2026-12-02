@@ -27,7 +27,7 @@ function auData() {
     c.__bad = bad; u.L.push(c);
     if (c.R !== 'Conservado') { const f = fj[c.__key]; if (f && f.c === c.B) u.fijos++; else if (f) u.rotos++; else u.sinfij++; }
     if (c.row && c.row.j != null) u.rows.set(c.row.j, c.row.L);
-    let f = u.fam.get(c.D); if (!f) u.fam.set(c.D, f = { blk: c.D, desc: String(c.C || '').replace(/^🔒 ?/, ''), con: [], rec: [], nue: [], sin: 0, malo: 0 }); f[st].push(c.B); if (!c.B) f.sin++; if (norm(c.F) === 'MALO') f.malo++;
+    let f = u.fam.get(c.D); if (!f) u.fam.set(c.D, f = { blk: c.D, desc: String(c.C || '').replace(/^🔒 ?/, ''), con: [], rec: [], nue: [], sin: 0, malo: 0, units: [] }); f.units.push(c); f[st].push(c.B); if (!c.B) f.sin++; if (norm(c.F) === 'MALO') f.malo++;
   });
   const v = [...U.values()].map(u => { u.n = u.L.length; u.reg = [...u.rows.values()].reduce((a, x) => a + N0(x), 0); u.cuadra = u.reg === u.n; u.prob = u.dup + u.sin + u.conf + u.rotos + (u.cuadra ? 0 : 1); return u; }).sort((a, b) => String(a.u).localeCompare(String(b.u)));
   auData.R = R; auData.D = D.dec; auData.v = v; return v;
@@ -36,8 +36,13 @@ const auVisible = () => { const q = norm(UI.au.q); return auData().filter(u => (
 function auFamTable(u, pdf) {
   const F = [...u.fam.values()].sort((a, b) => String(a.blk).localeCompare(String(b.blk)));
   const cell = (A, cls, t) => A.length ? `<div><span class="au-t ${cls}">${t}</span> ${auRangos(A).map(esc).join(' · ')}</div>` : '';
-  return F.map(f => { const n = f.con.length + f.rec.length + f.nue.length;
-    return `<tr><td class="l" style="white-space:nowrap">${esc(f.blk)}</td><td class="l">${esc(f.desc)}</td><td>${fmtN(n)}</td><td class="l au-c">${cell(f.con, 'co', 'Conserva')}${cell(f.rec, 'rc', 'Recicla')}${cell(f.nue, 'nu', 'Nuevo')}${f.sin ? `<div style="color:#C62828">${f.sin} sin código</div>` : ''}</td></tr>`; }).join('');
+  const one = (f, n, d) => `<tr><td class="l" style="white-space:nowrap">${esc(f.blk)}</td><td class="l">${d}</td><td>${fmtN(n.n)}</td><td class="l au-c">${cell(n.con, 'co', 'Conserva')}${cell(n.rec, 'rc', 'Recicla')}${cell(n.nue, 'nu', 'Nuevo')}${n.sin ? `<div style="color:#C62828">${n.sin} sin código</div>` : ''}</td></tr>`;
+  return F.map(f => {
+    if (!/99$/.test(String(f.blk))) return one(f, { n: f.con.length + f.rec.length + f.nue.length, con: f.con, rec: f.rec, nue: f.nue, sin: f.sin }, esc(f.desc));
+    const G = new Map(); f.units.forEach(c => { const k = c.row.j; if (!G.has(k)) G.set(k, []); G.get(k).push(c); });
+    return [...G.values()].map(A => { const st = c => A.filter(x => auEst(x) === c).map(x => x.B); const q = auQue(A[0]);
+      return one(f, { n: A.length, con: st('Conserva'), rec: st('Recicla'), nue: st('Nuevo'), sin: A.filter(x => !x.B).length }, `<b>${esc(q)}</b> <span class="hint">· ${esc(f.desc)}</span>`); }).join('');
+  }).join('');
 }
 const auCss = `.au-t{display:inline-block;font-size:.8em;font-weight:700;padding:0 5px;border-radius:4px;margin-right:3px}.au-t.co{background:#E3F2E5;color:#2E7D32}.au-t.rc{background:#E4ECFA;color:#1F4E9E}.au-t.nu{background:#FDE9D0;color:#B35C00}.au-c div{margin:1px 0;word-break:break-word}`;
 MODS.asigubic = {
@@ -60,10 +65,13 @@ MODS.asigubic = {
     ${ok ? '<div class="card" style="border-left:4px solid #2E7D32"><b>Todo cuadra:</b> cada bien tiene un código distinto y las cantidades coinciden por ubicación.</div>' : ''}
     <div class="card"><div class="row" style="align-items:flex-end"><div class="field" style="flex:1;min-width:200px"><span class="lbl">Buscar ubicación</span><input type="search" data-in="auQ" value="${esc(s.q)}" placeholder="A1, Colecturía, Galera…"></div>
       <label class="chk"><input type="checkbox" data-ch="auSolo"${s.solo ? ' checked' : ''}> Solo con problemas</label>
-      <button class="btn sm pri" type="button" data-act="auPdfAll">📄 PDF de todas las ubicaciones</button><button class="btn sm" type="button" data-act="auFijar" data-u="">🔒 Fijar todo lo pendiente</button><button class="btn sm" type="button" data-act="auLiberar" data-u="">🔓 Liberar todo</button><button class="btn sm pri" type="button" data-act="auRep">📄 Reparto por familia (PDF)</button><button class="btn sm" type="button" data-act="auCsv" data-u="">⬇ CSV de todas</button></div></div>
+      <button class="btn sm pri" type="button" data-act="auPdfAll">📄 PDF de todas las ubicaciones</button><button class="btn sm" type="button" data-act="auFijar" data-u="">🔒 Fijar todo lo pendiente</button><button class="btn sm" type="button" data-act="auLiberar" data-u="">🔓 Liberar todo</button><button class="btn sm pri" type="button" data-act="au99">📄 Bienes “Otros” (99)</button><button class="btn sm pri" type="button" data-act="auRep">📄 Reparto por familia (PDF)</button><button class="btn sm" type="button" data-act="auCsv" data-u="">⬇ CSV de todas</button></div></div>
     <div style="display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:12px;align-items:start"><div class="card" style="max-height:70vh;overflow:auto;padding:8px">${list || '<span class="hint">Sin resultados</span>'}</div>${det}</div>`;
   }
 };
+const au99 = c => /99$/.test(String(c.D));
+const auObs = c => String((c.row && c.row.src && c.row.src.obs) || '').replace(/\[REVISAR:[^\]]*\]/g, '').replace(/\s*[\r\n]+\s*/g, ' / ').trim();
+const auQue = c => auObs(c) || '⚠ sin detalle en observaciones';
 const auEst = c => c.R === 'Conservado' ? 'Conserva' : c.R === 'NUEVO' ? 'Nuevo' : 'Recicla';
 function auRuns(L, key) {
   const A = L.map(c => ({ c, s: auSuf(c.B) })).filter(x => x.s).sort((a, b) => (a.s.p > b.s.p ? 1 : a.s.p < b.s.p ? -1 : a.s.n - b.s.n)), out = [];
@@ -81,8 +89,8 @@ const auTCss = `<style>.tr th{background:#1F3864;color:#fff;font-size:8pt;paddin
 const auEstTag = e => `<span class="au-t ${e === 'Conserva' ? 'co' : e === 'Recicla' ? 'rc' : 'nu'}">${e}</span>`;
 function auReporte(us) {
   return us.map(u => {
-    const F = [...u.fam.keys()].sort(), rows = F.map(b => { const L = u.L.filter(c => c.D === b);
-      return auRuns(L, auEst).map((r, i) => `<tr><td>${i ? '' : esc(b)}</td><td>${i ? '' : esc(String(L[0].C || '').replace(/^🔒 ?/, ''))}</td><td class="cd">${esc(r.a)}</td><td class="cd">${r.n > 1 ? esc(r.b) : '—'}</td><td class="n">${r.n}</td><td>${auEstTag(auEst(r.items[0]))}</td><td>${esc(auAntes(r.items))}</td></tr>`).join('')
+    const F = [...u.fam.keys()].sort(), rows = F.map(b => { const L = u.L.filter(c => c.D === b), q = /99$/.test(String(b));
+      return auRuns(L, c => auEst(c) + (q ? '|' + c.row.j : '')).map((r, i) => `<tr><td>${i ? '' : esc(b)}</td><td>${q ? '<b>' + esc(auQue(r.items[0])) + '</b><br>' + esc(String(L[0].C || '').replace(/^🔒 ?/, '')).slice(0, 40) : i ? '' : esc(String(L[0].C || '').replace(/^🔒 ?/, ''))}</td><td class="cd">${esc(r.a)}</td><td class="cd">${r.n > 1 ? esc(r.b) : '—'}</td><td class="n">${r.n}</td><td>${auEstTag(auEst(r.items[0]))}</td><td>${esc(auAntes(r.items))}</td></tr>`).join('')
         + L.filter(c => !auSuf(c.B)).map(() => `<tr><td></td><td></td><td colspan="5" style="color:#C62828">Bien sin código</td></tr>`).join(''); }).join('');
     return `<section class="doc tr">${auTCss}${ttHead('CÓDIGOS A COLOCAR · ' + u.u, u.tipo || 'Asignación de códigos')}
     <div class="res">Bienes ${fmtN(u.n)} = Conservan ${fmtN(u.con)} + Reciclan ${fmtN(u.rec)} + Nuevos ${fmtN(u.nue)} · Registrado ${fmtN(u.reg)} ${u.cuadra ? '✓' : '✗'}</div>
@@ -91,15 +99,26 @@ function auReporte(us) {
 }
 function auReparto() {
   const G = new Map(); R.cod.forEach(c => { if (!G.has(c.D)) G.set(c.D, []); G.get(c.D).push(c); });
-  const body = [...G.keys()].sort().map(b => { const L = G.get(b), runs = auRuns(L, c => c.E + '|' + auEst(c)), n0 = L.filter(c => !auSuf(c.B)).length;
-    return `<h2>${esc(b)} · ${esc(String(L[0].C || '').replace(/^🔒 ?/, ''))} <span style="font-weight:normal;color:#555">(${fmtN(L.length)} bienes)</span></h2><table><thead><tr><th>Desde</th><th>Hasta</th><th>Cant.</th><th>Ubicación donde se coloca</th><th>Qué es</th></tr></thead><tbody>`
-      + runs.map(r => `<tr><td class="cd">${esc(r.a)}</td><td class="cd">${r.n > 1 ? esc(r.b) : '—'}</td><td class="n">${r.n}</td><td>${esc(r.items[0].E)}</td><td>${auEstTag(auEst(r.items[0]))}</td></tr>`).join('') + (n0 ? `<tr><td colspan="5" style="color:#C62828">${n0} bienes sin código</td></tr>` : '') + '</tbody></table>'; }).join('');
+  const body = [...G.keys()].sort().map(b => { const L = G.get(b), runs = auRuns(L, c => c.E + '|' + auEst(c) + (au99(c) ? '|' + c.row.j : '')), n0 = L.filter(c => !auSuf(c.B)).length;
+    return `<h2>${esc(b)} · ${esc(String(L[0].C || '').replace(/^🔒 ?/, ''))} <span style="font-weight:normal;color:#555">(${fmtN(L.length)} bienes)</span></h2><table><thead><tr><th>Desde</th><th>Hasta</th><th>Cant.</th><th>Ubicación donde se coloca</th><th>Qué es</th><th>Detalle</th></tr></thead><tbody>`
+      + runs.map(r => `<tr><td class="cd">${esc(r.a)}</td><td class="cd">${r.n > 1 ? esc(r.b) : '—'}</td><td class="n">${r.n}</td><td>${esc(r.items[0].E)}</td><td>${auEstTag(auEst(r.items[0]))}</td><td>${au99(r.items[0]) ? esc(auQue(r.items[0])) : ''}</td></tr>`).join('') + (n0 ? `<tr><td colspan="6" style="color:#C62828">${n0} bienes sin código</td></tr>` : '') + '</tbody></table>'; }).join('');
   return `<section class="doc tr">${auTCss}${ttHead('REPARTO DE CÓDIGOS POR FAMILIA', 'De qué código a qué código va a cada ubicación')}${body}</section>`;
 }
 async function auFijarSave(fn, arg, msg) {
   try { const r = await api(fn, arg); D.fij = r.fij; recompute(); render(); toast(msg); } catch (e) { toast(errMsg(e), true); }
 }
+function au99Rep() {
+  const G = new Map(); R.cod.filter(au99).forEach(c => { const k = c.E + '|' + c.row.j; if (!G.has(k)) G.set(k, []); G.get(k).push(c); });
+  const L = [...G.values()].sort((a, b) => String(a[0].E).localeCompare(String(b[0].E)) || String(a[0].D).localeCompare(String(b[0].D)));
+  const sin = L.filter(A => !auObs(A[0])).length, tot = L.reduce((a, A) => a + A.length, 0);
+  const body = L.map(A => { const c = A[0], cal = ['BUENO', 'REGULAR', 'MALO'].map(q => [q[0], A.filter(x => norm(x.F) === q).length]).filter(x => x[1]).map(x => x.join('')).join(' ');
+    return `<tr><td class="l">${esc(c.E)}</td><td class="l">${esc(c.D)}</td><td class="l"><b>${esc(auQue(c))}</b></td><td class="n">${A.length}</td><td class="l">${cal}</td><td class="l au-c">${[['Conserva', 'co'], ['Recicla', 'rc'], ['Nuevo', 'nu']].map(([e, k]) => { const x = A.filter(y => auEst(y) === e).map(y => y.B); return x.length ? `<div><span class="au-t ${k}">${e}</span> ${auRangos(x).map(esc).join(' · ')}</div>` : ''; }).join('')}</td></tr>`; }).join('');
+  return `<section class="doc tr">${auTCss}${ttHead('BIENES “OTROS NO INCLUIDOS EN ESTE RUBRO” · QUÉ ES CADA UNO', 'Familias 99, según las observaciones del conteo')}
+  <div class="res">${fmtN(tot)} bienes en ${fmtN(L.length)} registros · ${sin} registros sin detalle en observaciones</div>
+  <table><thead><tr><th>Ubicación</th><th>Bloque</th><th>Qué es (observaciones)</th><th>Cant.</th><th>Calidad</th><th>Código(s) asignado(s)</th></tr></thead><tbody>${body}</tbody></table></section>`;
+}
 Object.assign(ACT, {
+  au99: () => ttRepModal(au99Rep(), 'Bienes_otros_99_' + new Date().toISOString().slice(0, 10)),
   auFijar: b => {
     const us = b.dataset.u ? auData().filter(u => u.u === b.dataset.u) : auData(), list = [];
     us.forEach(u => u.L.forEach(c => { if (c.R === 'Conservado' || !c.B) return; const f = (D.fij || {})[c.__key]; if (f && f.c === c.B) return; list.push({ k: c.__key, c: c.B, b: c.D, u: u.u }); }));
@@ -120,8 +139,8 @@ Object.assign(ACT, {
   auPdfAll: () => ttRepModal(auReporte(auVisible()), 'Codigos_por_ubicacion_' + new Date().toISOString().slice(0, 10)),
   auCsv: b => {
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', us = b.dataset.u ? auData().filter(u => u.u === b.dataset.u) : auData();
-    const rows = [['Ubicación', 'Bloque', 'Familia', 'Código asignado', 'Estado', 'Calidad']];
-    us.forEach(u => u.L.slice().sort((a, z) => String(a.D).localeCompare(String(z.D)) || String(a.B).localeCompare(String(z.B))).forEach(c => rows.push([u.u, c.D, String(c.C || '').replace(/^🔒 ?/, ''), c.B, c.R, c.F])));
+    const rows = [['Ubicación', 'Bloque', 'Familia', 'Detalle (observaciones)', 'Código asignado', 'Estado', 'Calidad']];
+    us.forEach(u => u.L.slice().sort((a, z) => String(a.D).localeCompare(String(z.D)) || String(a.B).localeCompare(String(z.B))).forEach(c => rows.push([u.u, c.D, String(c.C || '').replace(/^🔒 ?/, ''), au99(c) ? auQue(c) : '', c.B, c.R, c.F])));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'Codigos_' + (b.dataset.u ? b.dataset.u.replace(/\s+/g, '_') : 'por_ubicacion') + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 });
