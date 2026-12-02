@@ -38,6 +38,26 @@ function cfRender() {
   render();
   scrollTo(0, y);
 }
+/** Sobrantes que ya usa un bien sin código: { código: ubicación }. */
+function cfSinUsados() {
+  const m = {}, D0 = cfDecs();
+  cfData().sin.forEach(x => { const d = D0[x.key]; if (d && d.d === 'codigo' && d.n) m[d.n.toUpperCase()] = x.c.E; });
+  return m;
+}
+/** Por cada bien contado en MALO sin código: elige un código sobrante (a descargo) de su misma familia y prefijo, el más antiguo primero. */
+function cfSinPlan(L) {
+  const usados = cfSinUsados(), por = {};
+  cfData().items.filter(it => it.tab === 'sob' && (cfEff(it) === 'descargo' || cfEff(it) === 'eliminar') && !usados[it.o.code.toUpperCase()]).forEach(it => {
+    const k = it.o.code.slice(0, 10); (por[k] = por[k] || []).push(it); });
+  Object.values(por).forEach(a => a.sort((x, y) => String(x.o.fecha || '').localeCompare(String(y.o.fecha || '')) || x.o.code.localeCompare(y.o.code)));
+  const out = [], falta = {};
+  L.forEach(x => {
+    if ((cfDecs()[x.key] || {}).n) return;
+    const k = String(x.c.B).slice(0, 10), a = por[k], it = a && a.shift();
+    if (it) out.push({ key: x.key, code: it.o.code, u: x.c.E, era: cfEff(it) }); else falta[x.c.D] = (falta[x.c.D] || 0) + 1;
+  });
+  return { out, falta };
+}
 const cfMoney = v => v >= 1000 ? '$' + (v / 1000).toFixed(1) + 'k' : money(v);
 const cfSeg = it => { const e = cfEff(it); return '<span class="cfseg">' + CF_DEC.map(([d, t, k]) => `<button type="button" class="${e === d ? 'on ' + k : ''}" data-act="cfD" data-k="${esc(it.o.code)}" data-d="${d}" title="${d === 'eliminar' ? 'Eliminar el código con carta al ministerio' : t}">${t}</button>`).join('') + '</span>'; };
 
@@ -91,11 +111,12 @@ MODS.confirmar = {
     const s = UI.conf, L = V.list, sel = s.sel, nsel = Object.keys(sel).length;
     const tab = CF_TABS.find(t => t[0] === s.tab)[1];
     const hint = { asig: 'Códigos que el motor conserva o reasigna a un bien contado.', sob: 'Códigos de SIGES que ningún bien contado tomó: sobran en su familia.', res: 'Bienes recientes o con serie que no se registraron por su código o serie.', etiqueta: 'La etiqueta se encontró puesta en un bien de otra familia.', mal: 'Registrados con una familia equivocada (el bien es de otra).' }[s.tab];
+    const sinU = cfSinUsados();
     const rows = L.slice(0, s.lim).map(it => { const o = it.o, ok = cfConf(it);
       return `<tr><td><button type="button" class="cfcb${sel[o.code] ? ' on' : ''}" data-act="cfSel" data-k="${esc(o.code)}">${sel[o.code] ? '✓' : ''}</button></td><td class="code">${esc(o.code)}</td>
         <td>${esc(o.desc)}<br><span class="hint">${esc([o.marca, o.modelo, o.serie].filter(Boolean).join(' · ') || 's/marca · s/serie')}</span></td>
         <td class="n">${money(o.valor)}<br><span class="hint">${esc(String(o.fecha || '').slice(0, 4))}</span></td><td>${esc(o.asig || '—')}</td>
-        <td class="hint" style="max-width:340px;font-size:11.5px">${it.k === 'cons' || it.k === 'asig' ? 'Ahora en: <b>' + esc(o.T || '—') + '</b>' : esc(String(o.V || '').replace(/^Bloque \d+: /, '').replace(/^FAMILIA EQUIVOCADA: /, '').slice(0, 90))}</td>
+        <td class="hint" style="max-width:340px;font-size:11.5px">${it.k === 'cons' || it.k === 'asig' ? 'Ahora en: <b>' + esc(o.T || '—') + '</b>' : sinU[o.code.toUpperCase()] ? '🗑 Lo usa un bien en MALO de <b>' + esc(sinU[o.code.toUpperCase()]) + '</b> (se da de baja con este código)' : esc(String(o.V || '').replace(/^Bloque \d+: /, '').replace(/^FAMILIA EQUIVOCADA: /, '').slice(0, 90))}</td>
         <td>${cfSeg(it)}</td><td style="text-align:center"><button type="button" class="cfok" data-act="cfOk" data-k="${esc(o.code)}" title="${ok ? 'Confirmado' : 'Confirmar lo que propone el motor'}" style="color:${ok ? '#2E7D32' : '#999'}">${ok ? '✔' : '○'}</button></td></tr>`; }).join('');
     const bulk = `<div class="row" style="align-items:center;gap:8px"><span class="hint">Aplicar a ${nsel ? '<b>' + nsel + ' seleccionados</b>' : 'lo visible (' + fmtN(L.length) + ')'}:</span>${CF_DEC.map(([d, t]) => `<button class="btn sm" type="button" data-act="cfBulk" data-d="${d}">${t}</button>`).join('')}<button class="btn sm pri" type="button" data-act="cfBulk" data-d="ok">Confirmar lo propuesto</button>${nsel ? '<button class="btn sm" type="button" data-act="cfSelNo">Quitar selección</button>' : ''}</div>`;
     return `<div class="card"><div class="row" style="align-items:flex-end">
@@ -107,8 +128,9 @@ MODS.confirmar = {
   },
   sinHtml() {
     const s = UI.conf, q = norm(s.q), L = cfData().sin.filter(x => !q || [x.c.E, x.c.C, x.c.B].some(v => norm(v).includes(q)));
-    return `<div class="card"><div class="row" style="align-items:flex-end"><div class="field" style="flex:1"><span class="lbl">Buscar</span><input type="search" data-in="cfQ" value="${esc(s.q)}" placeholder="Ubicación, bien…"></div><span class="hint">${fmtN(L.length)} bienes en MALO sin código en SIGES</span></div>
-      <p class="hint" style="margin:8px 0 0">Escriba el código con que se registrará cada bien (formato 11674-XXXX-XXXX) para poder darlo de baja por <b>descargo</b>. Queda guardado en la hoja G_DECISIONES.</p></div>
+    return `<div class="card"><div class="row" style="align-items:flex-end"><div class="field" style="flex:1"><span class="lbl">Buscar</span><input type="search" data-in="cfQ" value="${esc(s.q)}" placeholder="Ubicación, bien…"></div><span class="hint">${fmtN(L.length)} bienes en MALO sin código en SIGES</span>
+      <button class="btn sm pri" type="button" data-act="cfSinAuto" title="Usa los códigos sobrantes (los más antiguos primero; los que estaban en Eliminar pasan a Descargo) de la misma familia, los más antiguos primero">Asignar sobrantes a lo visible (${fmtN(L.filter(x => !(cfDecs()[x.key] || {}).n).length)})</button></div>
+      <p class="hint" style="margin:8px 0 0">Para solo una ubicación (por ejemplo CHATARRA) escríbala en el buscador y use el botón. Escriba el código con que se registrará cada bien (formato 11674-XXXX-XXXX) para poder darlo de baja por <b>descargo</b>. Queda guardado en la hoja G_DECISIONES.</p></div>
     <div class="card" style="padding:0"><div class="tw"><table class="t"><thead><tr><th>Ubicación</th><th>Bien</th><th>Código provisional</th><th>Código a asignar</th></tr></thead><tbody>${L.slice(0, UI.conf.lim).map(x => { const d = cfDecs()[x.key] || {};
       return `<tr><td>${esc(x.c.E)}</td><td>${esc(x.c.C)}</td><td class="code hint">${esc(x.c.B)}</td><td><input class="mono" style="width:190px" data-ch="cfCod" data-k="${esc(x.key)}" value="${esc(d.n || '')}" placeholder="11674-0000-0000"></td></tr>`; }).join('') || '<tr><td colspan="4" class="hint" style="padding:14px">No hay bienes en MALO sin código.</td></tr>'}</tbody></table></div></div>`;
   }
@@ -137,12 +159,21 @@ Object.assign(ACT, {
     if (L.length > 25 && !confirm(`Aplicar a ${fmtN(L.length)} códigos?`)) return;
     UI.conf.sel = {}; cfSave(L.map(it => ({ k: it.o.code, d: b.dataset.d === 'ok' ? cfEff(it) : b.dataset.d })));
   },
+  cfSinAuto: () => {
+    const q = norm(UI.conf.q), L = cfData().sin.filter(x => !q || [x.c.E, x.c.C, x.c.B].some(v => norm(v).includes(q)));
+    const { out, falta } = cfSinPlan(L);
+    if (!out.length) return toast(Object.keys(falta).length ? 'No hay códigos sobrantes disponibles en esas familias.' : 'Nada pendiente para asignar.', true);
+    const nf = Object.values(falta).reduce((a, v) => a + v, 0), ne = out.filter(o => o.era === 'eliminar').length, ub = [...new Set(out.map(o => o.u))];
+    if (!confirm(`Asignar ${fmtN(out.length)} códigos sobrantes a bienes de ${ub.length > 3 ? ub.length + ' ubicaciones' : ub.join(', ')}?` + (ne ? `\n\n${fmtN(ne)} de esos códigos estaban en Eliminar con carta y pasan a Descargo.` : '') + (nf ? `\n\n${fmtN(nf)} bienes se quedan sin código (no hay más sobrantes en su familia).` : ''))) return;
+    cfSave(out.flatMap(o => [{ k: o.key, d: 'codigo', n: o.code }, { k: o.code, d: 'descargo' }]));
+    toast(`${fmtN(out.length)} asignados` + (nf ? ` · ${fmtN(nf)} sin código disponible` : ''));
+  },
   cfCsv: b => {
     const d = b.dataset.d, L = cfData().items.filter(it => cfEff(it) === d).sort((a, c) => a.o.code.localeCompare(c.o.code));
     if (!L.length) return toast('No hay códigos en esta lista.', true);
-    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const head = ['Código', 'Bloque', 'Descripción', 'Marca', 'Modelo', 'Serie', 'Fecha adquisición', 'Valor', 'Calidad', 'Ubicación SIGES', 'Motivo', 'Confirmado'];
-    const csv = '﻿' + [head, ...L.map(it => [it.o.code, it.o.blk, it.o.desc, it.o.marca, it.o.modelo, it.o.serie, it.o.fecha, it.o.valor, it.o.calidad, it.o.asig, String(it.o.V || ''), cfConf(it) ? 'Sí' : 'No'])].map(r => r.map(q).join(',')).join('\r\n');
+    const usados = cfSinUsados(), q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const head = ['Código', 'Bloque', 'Descripción', 'Marca', 'Modelo', 'Serie', 'Fecha adquisición', 'Valor', 'Calidad', 'Ubicación SIGES', 'Motivo', 'Confirmado', 'Bien contado en (usa este código)'];
+    const csv = '﻿' + [head, ...L.map(it => [it.o.code, it.o.blk, it.o.desc, it.o.marca, it.o.modelo, it.o.serie, it.o.fecha, it.o.valor, it.o.calidad, it.o.asig, String(it.o.V || ''), cfConf(it) ? 'Sí' : 'No', usados[it.o.code.toUpperCase()] || ''])].map(r => r.map(q).join(',')).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = (d === 'eliminar' ? 'Eliminacion_con_carta' : 'Descargo') + '_' + new Date().toISOString().slice(0, 10) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 });
