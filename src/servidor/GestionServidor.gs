@@ -11,7 +11,7 @@
  *   G_ETIQUETADO  → códigos ya etiquetados por ubicación (para avisar si algo cambia)
  */
 var GS = { CFG: 'G_CONFIG', REG: 'G_REGLAS', CAT: 'G_CATALOGO', RUB: 'G_RUBROS', EQ: 'G_EQUIVALENCIAS', INV: 'G_INVENTARIO', RESP: 'RESPONSABLES', ACT: 'ACTAS', TXT: 'G_TEXTOS', ETQ: 'G_ETIQUETADO',
-  PER: 'PERSONAS', TRA: 'TRASLADOS', NOT: 'G_NOTAS', PLA: 'G_PLANTILLAS', JUS: 'G_JUSTIFICACIONES', EXT: 'G_CODIGOS_AGREGADOS', CAR: 'G_CARGO_SIGES', DEC: 'G_DECISIONES' };
+  PER: 'PERSONAS', TRA: 'TRASLADOS', NOT: 'G_NOTAS', PLA: 'G_PLANTILLAS', JUS: 'G_JUSTIFICACIONES', EXT: 'G_CODIGOS_AGREGADOS', CAR: 'G_CARGO_SIGES', DEC: 'G_DECISIONES', FIJ: 'G_CODIGOS_FIJOS' };
 var G_HEAD = {
   G_CONFIG: ['Clave', 'Valor', 'Qué es'],
   G_REGLAS: ['Tipo', 'Valor 1', 'Valor 2', 'Nota'],
@@ -29,6 +29,7 @@ var G_HEAD = {
   G_CODIGOS_AGREGADOS: ['Código', 'Ubicación donde está', 'Fecha adquisición', 'Valor', 'Serie', 'Observación', 'Agregado por', 'Fecha de registro'],
   G_CARGO_SIGES: ['Clave', 'Tipo', 'Datos (no editar)', 'Modificado por', 'Fecha'],
   G_DECISIONES: ['Clave', 'Decisión', 'Nota', 'Por', 'Fecha'],
+  G_CODIGOS_FIJOS: ['Clave', 'Código', 'Bloque', 'Ubicación', 'Por', 'Fecha'],
   G_TEXTOS: ['Clave', 'Texto', 'Para qué sirve'],
   G_ETIQUETADO: ['Ubicación', 'Fecha', 'Por', 'Códigos (no editar)']
 };
@@ -162,7 +163,7 @@ function appUrl_() { try { return ScriptApp.getService().getUrl() || ''; } catch
 function api_g_data(tok, knownG) {
   var t0 = Date.now(), u = auth_(tok, 'Supervisor'), gv = getKey_('gver');
   var out = { me: userPublic_(u), gver: gv, regs: gRegs_(), locs: locsOut_(), resp: gResp_(), actas: gActas_(), textos: gTextos_(), etq: gEtq_(),
-    personas: gPersonas_(), traslados: gTraslados_(), notas: gNotas_(u), plantillas: gPlantillas_(), justif: gJustif_(), dec: gDec_(), cargo: gCargo_(),
+    personas: gPersonas_(), traslados: gTraslados_(), notas: gNotas_(u), plantillas: gPlantillas_(), justif: gJustif_(), dec: gDec_(), fij: gFij_(), cargo: gCargo_(),
     url: appUrl_(), ssId: ss_().getId(), now: Date.now() };
   if (knownG !== gv) out.base = gBase_();
   out.ms = Date.now() - t0;
@@ -368,7 +369,7 @@ function api_g_foto(tok, id) { auth_(tok, 'Supervisor'); return api_getImage(tok
 function api_g_exportar(tok) {
   var u = auth_(tok, 'Supervisor');
   var base = gBase_(); if (!base.inv.length) throw valErr_('Primero importe los datos base del Excel v10 (Configuración → Importar).');
-  var R = Motor.compute(Motor.fromApp(base, gRegs_(), locsOut_(), gDec_()));
+  var R = Motor.compute(Motor.fromApp(base, gRegs_(), locsOut_(), gDec_(), gFij_()));
   var U = Motor.util, name = 'Resultados ' + (base.cfg.periodo || 'conteo') + ' · ' + Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HHmm');
   var out = SpreadsheetApp.create(name);
   var put = function (title, head, rows, first) {
@@ -403,7 +404,7 @@ function api_g_exportar(tok) {
 /** Diagnóstico desde el editor: calcula todo con los datos actuales. */
 function probarGestion() {
   var t = Date.now(), base = gBase_(), regs = gRegs_();
-  var R = Motor.compute(Motor.fromApp(base, regs, locsOut_(), gDec_()));
+  var R = Motor.compute(Motor.fromApp(base, regs, locsOut_(), gDec_(), gFij_()));
   Logger.log('Inventario: ' + base.inv.length + ' · catálogo: ' + base.cat.length + ' · registros: ' + regs.length + ' · códigos asignados: ' + R.cod.length + ' · ' + (Date.now() - t) + ' ms');
 }
 
@@ -992,4 +993,40 @@ function api_g_cargoGuardar(tok, b64, name, n) {
   var file = folderByName_(CARGO_DIR, true).createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', nm));
   log_(u, 'Cargo SIGES: Excel generado', '', nm + ' · ' + (Number(n) || 0) + ' bienes', u.dev);
   return { ok: true, name: nm, url: file.getUrl(), xlsx: 'https://drive.google.com/uc?export=download&id=' + file.getId() };
+}
+
+/* ---------- códigos fijados (v9.18): cada bien conserva el código asignado aunque cambie el conteo ---------- */
+function gFij_() { var o = {}; gRows_(GS.FIJ).forEach(function (r) { var k = str_(r[0]).trim(); if (k) o[k] = { c: str_(r[1]).trim(), b: str_(r[2]), u: str_(r[3]), por: str_(r[4]), f: ms_(r[5]) }; }); return o; }
+/** Fija (o actualiza) códigos. list = [{k:'REG:id:n', c:'11674-1158-0061', b:'1158', u:'A1'}] */
+function api_g_fijar(tok, list) {
+  var u = auth_(tok, 'Supervisor');
+  if (!list || !list.length) return { ok: true, fij: gFij_() };
+  if (list.length > 8000) throw valErr_('Demasiados códigos a la vez.');
+  return withLock_(function () {
+    var sh = gSheet_(GS.FIJ), rows = gRows_(GS.FIJ), at = {}, now = new Date(), n = 0;
+    rows.forEach(function (r, i) { at[str_(r[0]).trim()] = i; });
+    list.forEach(function (x) {
+      var k = String((x && x.k) || '').trim().slice(0, 80), c = String((x && x.c) || '').trim().toUpperCase();
+      if (!k) return;
+      if (!/^\d{5}-\d{4}-\d{4}$/.test(c)) throw valErr_('Código no válido: ' + c);
+      var row = [k, c, String(x.b || '').slice(0, 10), String(x.u || '').slice(0, 80), u.nombre, now];
+      if (at[k] != null) rows[at[k]] = row; else { rows.push(row); at[k] = rows.length - 1; }
+      n++;
+    });
+    sh.getRange(1, 1, sh.getMaxRows(), 2).setNumberFormat('@');
+    gWrite_(GS.FIJ, rows);
+    log_(u, 'Gestión: fijar códigos', '', n + ' código(s) fijado(s)', u.dev);
+    return { ok: true, fij: gFij_() };
+  });
+}
+/** Libera códigos fijados. keys = ['REG:id:n', ...] o 'todo'. */
+function api_g_fijarQuitar(tok, keys) {
+  var u = auth_(tok, 'Supervisor');
+  return withLock_(function () {
+    var rows = gRows_(GS.FIJ), antes = rows.length, set = {};
+    if (keys !== 'todo') { (keys || []).forEach(function (k) { set[String(k).trim()] = 1; }); rows = rows.filter(function (r) { return !set[str_(r[0]).trim()]; }); } else rows = [];
+    gSheet_(GS.FIJ); gWrite_(GS.FIJ, rows);
+    log_(u, 'Gestión: liberar códigos fijados', '', (antes - rows.length) + ' código(s)', u.dev);
+    return { ok: true, fij: gFij_() };
+  });
 }

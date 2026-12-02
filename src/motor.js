@@ -245,6 +245,37 @@ var Motor = (function () {
         cod.push(c);
       }
     });
+    /* (extensión de la app) CÓDIGOS FIJADOS: cada bien conserva el código que se le asignó aunque cambie el conteo.
+       Solo se toca un bloque si alguno de sus bienes está fijado; sin fijados el resultado es idéntico al del Excel. */
+    var fij = input.fij || {}, fixBlk = {}, usedRec = {}, ixByCode = {};
+    if (Object.keys(fij).length) {
+      inv.forEach(function (o, i) { ixByCode[U(o.code)] = i; });
+      var idxK = {}; cod.forEach(function (c) { var rr = c.row, id = rr.id !== null && rr.id !== undefined && rr.id !== '' ? String(rr.id) : 'x' + rr.ROW; idxK[id] = (idxK[id] || 0) + 1; c.key = 'REG:' + id + ':' + idxK[id]; });
+      var byBlk = {}; cod.forEach(function (c) { if (!c.Wc) (byBlk[c.L + '-' + c.D] = byBlk[c.L + '-' + c.D] || []).push(c); });
+      Object.keys(byBlk).forEach(function (n) {
+        var us = byBlk[n]; if (!us.some(function (c) { return fij[c.key]; })) return;
+        fixBlk[U(n)] = 1;
+        var usedC = {}; cod.forEach(function (c) { if (c.Wc && (c.L + '-' + c.D) === n) usedC[U(c.B)] = 1; });
+        var freeL = (!reciclar || esNo99(us[0].D)) ? [] : nGroup(n).filter(function (o) { return o.Z === 0; }).sort(function (a, b) { return a.P - b.P; });
+        var pend = [];
+        us.forEach(function (c) {
+          var code = U(S(fij[c.key] || '')), ix = ixByCode[code];
+          var ok = /^\d{5}-\d{4}-\d{4}$/.test(code) && code.slice(0, 10) === U(n) && !usedC[code] && (ix === undefined || (inv[ix].Z === 0 && reciclar && !esNo99(c.D)));
+          if (!ok) { pend.push(c); return; }
+          usedC[code] = 1; c.B = S(fij[c.key]).toUpperCase(); c.fijo = true;
+          if (ix !== undefined) { c.R = 'Reciclado'; c.inv = ix; usedRec[code] = 1; } else { c.R = 'NUEVO'; c.inv = null; }
+        });
+        var fp = 0, nx = maxCorrel(n) + 1;
+        pend.forEach(function (c) {
+          while (fp < freeL.length && usedC[U(freeL[fp].code)]) fp++;
+          if (fp < freeL.length) { var f = freeL[fp++]; usedC[U(f.code)] = 1; usedRec[U(f.code)] = 1; c.B = f.code; c.R = 'Reciclado'; c.inv = ixByCode[U(f.code)]; return; }
+          while (usedC[U(n + '-' + pad4(nx))] || ixByCode[U(n + '-' + pad4(nx))] !== undefined) nx++;
+          c.B = n + '-' + pad4(nx); usedC[U(c.B)] = 1; nx++; c.R = 'NUEVO'; c.inv = null;
+        });
+        var byRow = {}; us.forEach(function (c) { (byRow[c.row.j] = byRow[c.row.j] || []).push(c); });
+        Object.keys(byRow).forEach(function (j) { var A = byRow[j], rr = A[0].row; rr.M = A[0].B; rr.N = A[A.length - 1].B; });
+      });
+    }
     var codByCode = {}; cod.forEach(function (c, i) { if (!(U(c.B) in codByCode)) codByCode[U(c.B)] = i; });
 
     /* ---------- INVENTARIO_ANTERIOR: estado del código ---------- */
@@ -255,6 +286,7 @@ var Motor = (function () {
       else if (o.AF !== '') o.R = 'Sin asignar';
       else if (reciclar && o.AA !== '' && o.AA <= o.Q) o.R = 'Reasignado';
       else o.R = 'Sin asignar';
+      if (fixBlk[U(o.N)] && o.X === 0 && o.AF === '') o.R = usedRec[U(o.code)] ? 'Reasignado' : 'Sin asignar';
       // AH / AI corrección de familia
       if (o.AF === '') { o.AH = ''; o.AI = ''; }
       else {
@@ -478,9 +510,10 @@ var Motor = (function () {
    * regs = REGISTROS de la app de captura (sin eliminados).
    * Orden de filas: ubicaciones de la lista (las nuevas al final) y dentro de cada una por hora de creación.
    */
-  function fromApp(base, regs, locs, dec) {
+  function fromApp(base, regs, locs, dec, fijos) {
     locs = locs || [];
     var rel = {}, excl = {};
+    var fij = {}; Object.keys(fijos || {}).forEach(function (k) { var v = fijos[k]; v = v && typeof v === 'object' ? v.c : v; if (v) fij[k] = v; });
     Object.keys(dec || {}).forEach(function (k) { var d = dec[k] && dec[k].d; if (!/^\d{5}-\d{4}-\d{4}$/.test(k)) return; if (d === 'reasignar') rel[U(k)] = 1; else if (d === 'descargo' || d === 'eliminar') excl[U(k)] = 1; });
     var lista = locs.filter(function (l) { return !l.nueva; }).concat(locs.filter(function (l) { return l.nueva; }));
     var ord = {}; lista.forEach(function (l, i) { var k = U(trim(l.n)); if (!(k in ord)) ord[k] = i; });
@@ -502,7 +535,7 @@ var Motor = (function () {
       };
     });
     var ubic = lista.map(function (l) { return { n: trim(l.n), tipo: S(l.t), edif: S(l.z), resp: S(l.r), activa: (l.a === false || l.a === 'No') ? 'No' : 'Sí' }; });
-    return { rel: rel, excl: excl, cfg: base.cfg || {}, ubic: ubic, consBlq: base.consBlq || [], rc: base.rc || [], np: base.np || [], no99: S((base.cfg || {}).reciclar99) !== 'Sí', cat: base.cat || [], rubros: base.rubros || [], eq: base.eq || [], inv: (base.inv || []).concat((base.extra || []).map(function (x) {
+    return { fij: fij, rel: rel, excl: excl, cfg: base.cfg || {}, ubic: ubic, consBlq: base.consBlq || [], rc: base.rc || [], np: base.np || [], no99: S((base.cfg || {}).reciclar99) !== 'Sí', cat: base.cat || [], rubros: base.rubros || [], eq: base.eq || [], inv: (base.inv || []).concat((base.extra || []).map(function (x) {
       var c = S(x.code).toUpperCase();
       return { code: c, inst: c.slice(0, 5), blk: c.slice(6, 10), correl: Nn(c.slice(11)), desc: catD[c.slice(6, 10)] || '', marca: '', modelo: '', serie: S(x.serie),
         fecha: S(x.fecha).slice(0, 10), valor: Nn(x.valor), calidad: '', asig: S(x.ubic), manual: 'Sí', reqU: S(x.ubic), extra: true };
