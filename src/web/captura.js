@@ -555,11 +555,18 @@ function oldRecHtml(r, u){
 function dupEtq(e, exceptId){ const n=norm(e); if(!n) return []; return [...new Set(allRows().filter(r=>r.id!==exceptId&&norm(r.etq)===n).map(r=>r.ubic))]; }
 /* ---------- lista de la familia bajo "Etiqueta que tiene" ---------- */
 let SGIDX=[]; const SG={q:'',f:'todos'};
-const FAM={blk:'',q:'',f:'todos'};
+const FAM={blk:'',q:'',f:'todos',sel:new Set()};
+function famRango(e,t){
+  const rec=INV.get(norm(e)); if(!rec) return null;
+  const L=INVLIST.get(rec.blk)||[], i=L.indexOf(rec); if(i<0) return null;
+  return L.slice(i,i+Math.max(1,t||1));
+}
 function famUsados(){
   const m=new Map();
   allRows().forEach(r=>{ if(r.id===editingId) return; const e=String(r.etq||'').trim().toUpperCase(), g=e.match(/^(\d{5})-(\d{4})-(\d{4})$/); if(!g) return;
-    const n=Math.max(1,qty(r)||1); for(let k=0;k<n;k++) m.set(g[1]+'-'+g[2]+'-'+String(+g[3]+k).padStart(4,'0'),r.ubic||''); });
+    const n=Math.max(1,qty(r)||1), rg=famRango(e,n);
+    if(rg) rg.forEach(x=>m.set(x.code,r.ubic||''));
+    else for(let k=0;k<n;k++) m.set(g[1]+'-'+g[2]+'-'+String(+g[3]+k).padStart(4,'0'),r.ubic||''); });
   return m;
 }
 function famHl(t,ws){ let h=esc(t||''); if(!h) return '—'; ws.forEach(w=>{ if(w.length<2) return; h=h.replace(new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','ig'),'<mark>$1</mark>'); }); return h; }
@@ -574,23 +581,39 @@ function renderFam(){
   if(!blk){ box.hidden=true; box.innerHTML=''; FAM.blk=''; return; }
   const all=INVLIST.get(blk), cat=CAT.get(blk);
   if(FAM.blk!==blk||!box.firstChild){
-    FAM.blk=blk; FAM.q=''; FAM.f='todos';
-    box.innerHTML=`<details open><summary><b>Familia ${esc(blk)}${cat?' · '+esc(cat.d):''}</b><span class="fm-n" id="famN"></span></summary><div class="fm-fs"><input type="search" id="famQ" placeholder="Filtrar por marca, modelo o serie" autocomplete="off"><span class="fm-cnt" id="famCnt"></span></div><div class="fm-fc" id="famChips"></div><div class="fm-body" id="famBody"></div></details>`;
+    FAM.blk=blk; FAM.q=''; FAM.f='todos'; FAM.sel=new Set();
+    box.innerHTML=`<details open><summary><b>Familia ${esc(blk)}${cat?' · '+esc(cat.d):''}</b><span class="fm-n" id="famN"></span></summary><div class="fm-fs"><input type="search" id="famQ" placeholder="Filtrar por marca, modelo o serie" autocomplete="off"><span class="fm-cnt" id="famCnt"></span></div><div class="fm-fc" id="famChips"></div><div class="fm-body" id="famBody"></div><div class="fm-bar" id="famBar" hidden></div></details>`;
   }
   box.hidden=false;
   const used=famUsados(), e=norm($('#inEtq').value), pg=e.match(/^\d{5}-(\d{4})-(\d{1,3})$/), pref=(pg&&pg[1]===blk)?e:'';
   const ws=norm(FAM.q).split(' ').filter(Boolean);
   const nUsed=all.filter(r=>used.has(r.code)).length;
+  const q0=getQ(), tq=q0.b+q0.r+q0.m, cur=new Set((famRango(e,tq)||[]).map(x=>x.code));
   let L=all.filter(r=>{ const u=used.has(r.code); if(FAM.f==='libres'&&u) return false; if(FAM.f==='usados'&&!u) return false;
     if(pref&&!norm(r.code).startsWith(pref)) return false;
     const k=norm([r.code,r.desc,r.marca,r.modelo,r.serie,r.ub].join(' ')); return ws.every(w=>k.includes(w)); });
   const tot=L.length, MAXF=60; L=L.slice(0,MAXF);
   $('#famN').textContent=`${all.length} en SIGES · ${nUsed} usados`;
   $('#famCnt').textContent=(FAM.q||pref||FAM.f!=='todos')?`${tot} de ${all.length}`:'';
-  $('#famChips').innerHTML=[['todos','Todos',all.length],['libres','Libres',all.length-nUsed],['usados','Usados',nUsed]].map(([k,t,n])=>`<button type="button" data-f="${k}" class="${FAM.f===k?'on':''}">${t} ${n}</button>`).join('');
-  $('#famBody').innerHTML=L.length?L.map(r=>{ const u=used.has(r.code), sel=norm(r.code)===e;
-    return `<div class="fm-r${u?' u':''}${sel?' sel':''}"><span class="fm-c">${esc(r.code.slice(-4))}</span><span class="fm-t"><b>${famHl(((r.marca||'')+' '+(r.modelo||'')).trim()||r.desc,ws)}</b><small>S/N ${famHl(r.serie,ws)} · ${esc(r.ub||'—')}${r.valor?' · $'+esc(r.valor):''}${r.fecha?' · '+esc(String(r.fecha).slice(0,4)):''}</small></span>${sel?'<span class="fm-tag ok">Elegido</span>':(u?`<span class="fm-tag">Usado · ${esc(used.get(r.code)||'—')}</span>`:`<button type="button" class="btn sm fm-use" data-code="${esc(r.code)}">Usar</button>`)}</div>`; }).join('')+(tot>MAXF?`<div class="fm-more">Mostrando ${MAXF} de ${tot}: escriba en el filtro para acotar.</div>`:'')
+  $('#famChips').innerHTML=[['todos','Todos',all.length],['libres','Libres',all.length-nUsed],['usados','Usados',nUsed]].map(([k,t,n])=>`<button type="button" data-f="${k}" class="${FAM.f===k?'on':''}">${t} ${n}</button>`).join('')+'<button type="button" data-all="1">Marcar libres</button>';
+  $('#famBody').innerHTML=L.length?L.map(r=>{ const u=used.has(r.code), sel=cur.has(r.code)||norm(r.code)===e;
+    return `<div class="fm-r${u?' u':''}${sel?' sel':''}">${(!u&&!sel)?`<input type="checkbox" class="fm-ck" data-code="${esc(r.code)}"${FAM.sel.has(r.code)?' checked':''} aria-label="Marcar ${esc(r.code.slice(-4))}">`:'<span class="fm-ckx"></span>'}<span class="fm-c">${esc(r.code.slice(-4))}</span><span class="fm-t"><b>${famHl(((r.marca||'')+' '+(r.modelo||'')).trim()||r.desc,ws)}</b><small>S/N ${famHl(r.serie,ws)} · ${esc(r.ub||'—')}${r.valor?' · $'+esc(r.valor):''}${r.fecha?' · '+esc(String(r.fecha).slice(0,4)):''}</small></span>${sel?'<span class="fm-tag ok">Elegido</span>':(u?`<span class="fm-tag">Usado · ${esc(used.get(r.code)||'—')}</span>`:`<button type="button" class="btn sm fm-use" data-code="${esc(r.code)}">Usar</button>`)}</div>`; }).join('')+(tot>MAXF?`<div class="fm-more">Mostrando ${MAXF} de ${tot}: escriba en el filtro para acotar.</div>`:'')
     : '<div class="fm-more">Nada coincide con ese filtro.</div>';
+  famBar();
+}
+function famBar(){
+  const b=$('#famBar'); if(!b) return; const n=FAM.sel.size;
+  b.hidden=!n; if(n) b.innerHTML=`<span><b>${n}</b> código${n>1?'s':''} marcado${n>1?'s':''}</span><button type="button" class="btn sm" id="famClr">Quitar</button><button type="button" class="btn sm primary" id="famUseSel">Usar los ${n}</button>`;
+}
+function famUsarSel(){
+  const rec=INVLIST.get(FAM.blk)||[], ix=[...FAM.sel].map(c=>rec.findIndex(x=>x.code===c)).filter(i=>i>=0).sort((a,b)=>a-b);
+  if(!ix.length) return;
+  const gap=ix.findIndex((v,k)=>k&&v!==ix[k-1]+1);
+  if(gap>0){ toast('No son seguidos: entre '+rec[ix[gap-1]].code.slice(-4)+' y '+rec[ix[gap]].code.slice(-4)+' hay otros códigos. Haga un registro por cada tramo seguido.'); return; }
+  const n=ix.length, q=getQ(); let r=q.r, m=q.m; if(r+m>n){ r=0; m=0; }
+  $('#qb').value=n-r-m; $('#qr').value=r; $('#qm').value=m;
+  FAM.sel=new Set(); $('#inEtq').value=rec[ix[0]].code; updEtq(); updSerie();
+  toast(n+' códigos asignados a este registro: '+rec[ix[0]].code.slice(-4)+(n>1?' a '+rec[ix[n-1]].code.slice(-4):''));
 }
 function updEtq(){
   const e=$('#inEtq').value, box=$('#etqStatus');
@@ -623,7 +646,8 @@ function updQty(){
   const q=getQ(), t=q.b+q.r+q.m;
   $('#qTot').textContent=t;
   const e=$('#inEtq').value.trim();
-  $('#rangeHint').textContent = (e && t>1) ? `Rango: ${t} códigos seguidos desde ${e}` : '';
+  { const rg=(e&&t>1)?famRango(e,t):null;
+    $('#rangeHint').textContent = !(e&&t>1)?'':(rg?(rg.length<t?`Solo hay ${rg.length} códigos desde ${e} en esta familia; la cantidad es ${t}`:`Códigos: ${rg.length<=4?rg.map(x=>x.code.slice(-4)).join(', '):rg[0].code.slice(-4)+' a '+rg[rg.length-1].code.slice(-4)} (${t})`):`Rango: ${t} códigos seguidos desde ${e}`); }
   const v=e?etqVerdict(e, chosen&&chosen.c):null, w=$('#qWarn');
   if(v&&v.one&&t!==1){ w.hidden=false; w.textContent='Una etiqueta de otra familia corresponde a un solo bien: registre cantidad 1 por cada etiqueta.'; }
   else if(v&&v.by==='serie'&&t>1){ w.hidden=false; w.textContent='Un número de serie identifica un solo bien: la cantidad debería ser 1.'; }
@@ -1192,8 +1216,12 @@ function wire(){
   fl.addEventListener('input',e=>{ if(e.target.id==='famQ'){ FAM.q=e.target.value; renderFam(); } });
   fl.addEventListener('click',e=>{
     const c=e.target.closest('[data-f]'); if(c){ FAM.f=c.dataset.f; renderFam(); return; }
-    const u=e.target.closest('.fm-use'); if(u){ $('#inEtq').value=u.dataset.code; updEtq(); updSerie(); const b=$('#copyOld'); toast('Etiqueta '+u.dataset.code+' puesta'+(b?' · toque "Copiar marca, modelo y serie" si coincide':'')); }
+    const al=e.target.closest('[data-all]'); if(al){ const used=famUsados(); (INVLIST.get(FAM.blk)||[]).forEach(r=>{ if(!used.has(r.code)) FAM.sel.add(r.code); }); renderFam(); return; }
+    if(e.target.closest('#famClr')){ FAM.sel=new Set(); renderFam(); return; }
+    if(e.target.closest('#famUseSel')){ famUsarSel(); return; }
+    const u=e.target.closest('.fm-use'); if(u){ const t=(()=>{ const q=getQ(); return q.b+q.r+q.m; })(); $('#inEtq').value=u.dataset.code; updEtq(); updSerie(); const b=$('#copyOld'); toast(t>1?('Se asignan '+t+' códigos seguidos desde '+u.dataset.code.slice(-4)):('Etiqueta '+u.dataset.code+' puesta'+(b?' · toque "Copiar marca, modelo y serie" si coincide':''))); }
   });
+  fl.addEventListener('change',e=>{ const c=e.target.closest('.fm-ck'); if(!c) return; if(c.checked) FAM.sel.add(c.dataset.code); else FAM.sel.delete(c.dataset.code); famBar(); });
   $('#inEtq').oninput=e=>{ fmtEtq(e.target); updEtq(); }; $('#inSerie').oninput=()=>{ ocrLimpiar('#inSerie'); updSerie(); }; $('#inMarca').addEventListener('input',()=>ocrLimpiar('#inMarca')); $('#inModelo').addEventListener('input',()=>ocrLimpiar('#inModelo'));
   $$('.pm button').forEach(b=>b.onclick=()=>{ const i=$('#q'+b.dataset.k); i.value=Math.max(0,(parseInt(i.value)||0)+(+b.dataset.d)); updQty(); });
   ['#qb','#qr','#qm'].forEach(s=>{ const i=$(s); i.oninput=updQty; i.onfocus=()=>setTimeout(()=>i.select(),0); i.onblur=()=>{ i.value=Math.max(0,parseInt(i.value)||0); updQty(); }; });
