@@ -1,0 +1,81 @@
+/* ===================== CÓDIGOS POR UBICACIÓN (v9.15) =====================
+ * Por aula/oficina: cada bien contado con el código que se le asigna (conservado / reciclado / nuevo), en rangos,
+ * más un cuadre de cantidades y conflictos (códigos repetidos, bien sin código, código marcado descargo/eliminar).
+ */
+TITLES.asigubic = ['Códigos por ubicación', 'Qué código lleva cada bien, por aula u oficina, y cuadre de cantidades'];
+UI.au = UI.au || { q: '', u: '', solo: false };
+const auSuf = c => { const m = /^(\d+)-(\d+)-(\d+)$/.exec(String(c || '')); return m ? { p: m[1] + '-' + m[2] + '-', n: +m[3], w: m[3].length } : null; };
+function auRangos(codes) {
+  const A = codes.map(auSuf).filter(Boolean).sort((a, b) => (a.p > b.p ? 1 : a.p < b.p ? -1 : a.n - b.n)), out = [];
+  let i = 0;
+  while (i < A.length) { let j = i; while (j + 1 < A.length && A[j + 1].p === A[i].p && A[j + 1].n === A[j].n + 1) j++;
+    const f = n => String(n.n).padStart(n.w, '0'); out.push(j === i ? A[i].p + f(A[i]) : A[i].p + f(A[i]) + ' → ' + f(A[j]) + ' (' + (j - i + 1) + ')'); i = j + 1; }
+  return out;
+}
+function auData() {
+  if (auData.R === R && auData.D === D.dec) return auData.v;
+  const eff = {}; cfData().items.forEach(it => { eff[it.o.code] = cfEff(it); });
+  const cnt = {}; R.cod.forEach(c => { if (c.B) cnt[c.B] = (cnt[c.B] || 0) + 1; });
+  const U = new Map();
+  R.cod.forEach(c => {
+    const k = c.E || '(sin ubicación)'; let u = U.get(k);
+    if (!u) U.set(k, u = { u: k, tipo: (c.row && c.row.D) || '', L: [], rows: new Map(), fam: new Map(), con: 0, rec: 0, nue: 0, malo: 0, dup: 0, sin: 0, conf: 0 });
+    const st = c.R === 'Conservado' ? 'con' : c.R === 'NUEVO' ? 'nue' : 'rec'; u[st]++;
+    if (norm(c.F) === 'MALO') u.malo++;
+    const bad = !c.B ? 'sin' : cnt[c.B] > 1 ? 'dup' : (eff[c.B] === 'descargo' || eff[c.B] === 'eliminar') ? 'conf' : ''; if (bad) u[bad]++;
+    c.__bad = bad; u.L.push(c);
+    if (c.row && c.row.j != null) u.rows.set(c.row.j, c.row.L);
+    let f = u.fam.get(c.D); if (!f) u.fam.set(c.D, f = { blk: c.D, desc: String(c.C || '').replace(/^🔒 ?/, ''), con: [], rec: [], nue: [], sin: 0, malo: 0 }); f[st].push(c.B); if (!c.B) f.sin++; if (norm(c.F) === 'MALO') f.malo++;
+  });
+  const v = [...U.values()].map(u => { u.n = u.L.length; u.reg = [...u.rows.values()].reduce((a, x) => a + N0(x), 0); u.cuadra = u.reg === u.n; u.prob = u.dup + u.sin + u.conf + (u.cuadra ? 0 : 1); return u; }).sort((a, b) => String(a.u).localeCompare(String(b.u)));
+  auData.R = R; auData.D = D.dec; auData.v = v; return v;
+}
+const auVisible = () => { const q = norm(UI.au.q); return auData().filter(u => (!q || norm(u.u).includes(q)) && (!UI.au.solo || u.prob)); };
+function auFamTable(u, pdf) {
+  const F = [...u.fam.values()].sort((a, b) => String(a.blk).localeCompare(String(b.blk)));
+  const cell = (A, cls, t) => A.length ? `<div><span class="au-t ${cls}">${t}</span> ${auRangos(A).map(esc).join(' · ')}</div>` : '';
+  return F.map(f => { const n = f.con.length + f.rec.length + f.nue.length;
+    return `<tr><td class="l" style="white-space:nowrap">${esc(f.blk)}</td><td class="l">${esc(f.desc)}</td><td>${fmtN(n)}</td><td class="l au-c">${cell(f.con, 'co', 'Conserva')}${cell(f.rec, 'rc', 'Recicla')}${cell(f.nue, 'nu', 'Nuevo')}${f.sin ? `<div style="color:#C62828">${f.sin} sin código</div>` : ''}</td></tr>`; }).join('');
+}
+const auCss = `.au-t{display:inline-block;font-size:.8em;font-weight:700;padding:0 5px;border-radius:4px;margin-right:3px}.au-t.co{background:#E3F2E5;color:#2E7D32}.au-t.rc{background:#E4ECFA;color:#1F4E9E}.au-t.nu{background:#FDE9D0;color:#B35C00}.au-c div{margin:1px 0;word-break:break-word}`;
+MODS.asigubic = {
+  html() {
+    if (!X.hasBase) return '<div class="card"><p>Primero importe los datos base en Configuración.</p></div>';
+    const s = UI.au, all = auData(), L = auVisible(), T = k => all.reduce((a, u) => a + u[k], 0);
+    const cur = all.find(u => u.u === s.u) || L[0] || all[0];
+    const codes = R.cod.map(c => c.B).filter(Boolean);
+    const ok = !T('dup') && !T('sin') && !T('conf') && all.every(u => u.cuadra);
+    const kp = (t, v, sub, bad) => `<div class="card" style="flex:1;min-width:140px;padding:10px 12px"><span class="lbl">${t}</span><div style="font-size:22px;font-weight:700;color:${bad ? '#C62828' : 'inherit'}">${v}</div><span class="hint">${sub || ''}</span></div>`;
+    const list = L.map(u => `<button type="button" data-act="auSel" data-u="${esc(u.u)}" class="btn sm${cur && cur.u === u.u ? ' pri' : ''}" style="display:flex;justify-content:space-between;width:100%;text-align:left;margin-bottom:4px"><span style="overflow:hidden;text-overflow:ellipsis">${esc(u.u)}</span><span>${fmtN(u.n)}${u.prob ? ' <b style="color:#C62828">⚠</b>' : ''}</span></button>`).join('');
+    const det = !cur ? '' : `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><div><b style="font-size:16px">${esc(cur.u)}</b> <span class="hint">${esc(cur.tipo)}</span></div>
+        <div class="row"><button class="btn sm pri" type="button" data-act="auPdf">📄 PDF de esta ubicación</button><button class="btn sm" type="button" data-act="auCsv" data-u="${esc(cur.u)}">⬇ CSV</button></div></div>
+      <p style="margin:8px 0">Bienes contados <b>${fmtN(cur.n)}</b> = Conservan <b>${fmtN(cur.con)}</b> + Reciclan <b>${fmtN(cur.rec)}</b> + Nuevos <b>${fmtN(cur.nue)}</b> · Registrado en conteo <b>${fmtN(cur.reg)}</b> ${cur.cuadra ? '<b style="color:#2E7D32">✓ cuadra</b>' : '<b style="color:#C62828">✗ no cuadra (' + (cur.n - cur.reg > 0 ? '+' : '') + (cur.n - cur.reg) + ')</b>'}${cur.malo ? ` · ${cur.malo} en mal estado` : ''}${cur.dup ? ` · <b style="color:#C62828">${cur.dup} código repetido</b>` : ''}${cur.sin ? ` · <b style="color:#C62828">${cur.sin} sin código</b>` : ''}${cur.conf ? ` · <b style="color:#C62828">${cur.conf} con código en descargo/eliminar</b>` : ''}</p>
+      <div class="tw"><table class="t"><thead><tr><th>Bloque</th><th>Familia</th><th class="n">Cant.</th><th>Códigos que lleva</th></tr></thead><tbody>${auFamTable(cur)}</tbody></table></div></div>`;
+    return `<style>${auCss}</style>
+    <div class="row" style="gap:10px;flex-wrap:wrap">${kp('Bienes contados', fmtN(R.cod.length), fmtN(all.length) + ' ubicaciones')}${kp('Códigos distintos', fmtN(new Set(codes).size), codes.length === R.cod.length ? 'uno por bien ✓' : 'faltan ' + (R.cod.length - codes.length), codes.length !== R.cod.length)}${kp('Repetidos', fmtN(T('dup')), 'mismo código a 2+ bienes', T('dup'))}${kp('En descargo/eliminar', fmtN(T('conf')), 'código asignado a un bien pero marcado para salir', T('conf'))}${kp('No cuadran', fmtN(all.filter(u => !u.cuadra).length), 'ubicaciones: contados ≠ registrado', all.some(u => !u.cuadra))}</div>
+    ${ok ? '<div class="card" style="border-left:4px solid #2E7D32"><b>Todo cuadra:</b> cada bien tiene un código distinto y las cantidades coinciden por ubicación.</div>' : ''}
+    <div class="card"><div class="row" style="align-items:flex-end"><div class="field" style="flex:1;min-width:200px"><span class="lbl">Buscar ubicación</span><input type="search" data-in="auQ" value="${esc(s.q)}" placeholder="A1, Colecturía, Galera…"></div>
+      <label class="chk"><input type="checkbox" data-ch="auSolo"${s.solo ? ' checked' : ''}> Solo con problemas</label>
+      <button class="btn sm pri" type="button" data-act="auPdfAll">📄 PDF de todas</button><button class="btn sm" type="button" data-act="auCsv" data-u="">⬇ CSV de todas</button></div></div>
+    <div style="display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:12px;align-items:start"><div class="card" style="max-height:70vh;overflow:auto;padding:8px">${list || '<span class="hint">Sin resultados</span>'}</div>${det}</div>`;
+  }
+};
+function auReporte(us) {
+  const css = `<style>.tr th{background:#1F3864;color:#fff;font-size:8pt;padding:3pt;text-align:left}.tr td{border-bottom:.5pt solid #ccc;padding:2pt 3pt;font-size:8pt;vertical-align:top}.tr td.l{text-align:left}${auCss}</style>`;
+  return us.map(u => `<section class="doc tr">${css}${ttHead('CÓDIGOS POR UBICACIÓN · ' + u.u, u.tipo || 'Asignación de códigos')}
+    <div class="res">Bienes ${fmtN(u.n)} = Conservan ${fmtN(u.con)} + Reciclan ${fmtN(u.rec)} + Nuevos ${fmtN(u.nue)} · Registrado ${fmtN(u.reg)} ${u.cuadra ? '✓' : '✗'}</div>
+    <table><thead><tr><th>Bloque</th><th>Familia</th><th>Cant.</th><th>Códigos</th></tr></thead><tbody>${auFamTable(u, true)}</tbody></table></section>`).join('');
+}
+Object.assign(ACT, {
+  auSel: b => { UI.au.u = b.dataset.u; render(); },
+  auPdf: () => { const u = auData().find(x => x.u === UI.au.u) || auVisible()[0]; if (u) ttRepModal(auReporte([u]), 'Codigos_' + String(u.u).replace(/\s+/g, '_')); },
+  auPdfAll: () => ttRepModal(auReporte(auVisible()), 'Codigos_por_ubicacion_' + new Date().toISOString().slice(0, 10)),
+  auCsv: b => {
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', us = b.dataset.u ? auData().filter(u => u.u === b.dataset.u) : auData();
+    const rows = [['Ubicación', 'Bloque', 'Familia', 'Código asignado', 'Estado', 'Calidad']];
+    us.forEach(u => u.L.slice().sort((a, z) => String(a.D).localeCompare(String(z.D)) || String(a.B).localeCompare(String(z.B))).forEach(c => rows.push([u.u, c.D, String(c.C || '').replace(/^🔒 ?/, ''), c.B, c.R, c.F])));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'Codigos_' + (b.dataset.u ? b.dataset.u.replace(/\s+/g, '_') : 'por_ubicacion') + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+});
+INP.auQ = debounce(el => { UI.au.q = el.value; const p = el.selectionStart; render(); const n = $('[data-in="auQ"]'); if (n) { n.focus(); try { n.setSelectionRange(p, p); } catch (e) {} } }, 250);
+INP.auSolo = el => { UI.au.solo = el.checked; render(); };
