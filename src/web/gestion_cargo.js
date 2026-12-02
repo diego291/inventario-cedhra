@@ -300,28 +300,54 @@ MODS.cargo = {
   },
   familias(A) {
     const u = UI.cargo, q = norm(u.famQ), G = new Map(), { H } = cgRefHist(), tope = cgTope();
-    A.lotes.filter(L => L.st !== 'carg').forEach(L => { const g = G.get(L.blk) || { blk: L.blk, name: L.catName, n: 0, lotes: [], sinValor: 0 }; g.n += L.items.length; g.lotes.push(L); if (!(Number((cgD().lote[L.key] || {}).valor) > 0)) g.sinValor += L.items.length; G.set(L.blk, g); });
-    let rows = [...G.values()].sort((a, b) => b.n - a.n || a.blk.localeCompare(b.blk));
-    const nSin = rows.filter(g => g.sinValor).length, nHist = rows.filter(g => !(H[g.blk] && (H[g.blk].n || (H[g.blk].late && !H[g.blk].simb)))).length;
-    rows = rows.filter(g => (u.famF === 'todas' || (u.famF === 'sinvalor' ? g.sinValor : !(H[g.blk] && (H[g.blk].n || (H[g.blk].late && !H[g.blk].simb)))))
+    const sinHist = k => !(H[k] && (H[k].n || (H[k].late && !H[k].simb)));
+    A.lotes.filter(L => L.st !== 'carg').forEach(L => {
+      const g = G.get(L.blk) || { blk: L.blk, name: L.catName, n: 0, lotes: [], sinValor: 0, ok: 0, sin: 0, errs: {}, lok: 0 };
+      g.n += L.items.length; g.lotes.push(L); if (!(Number((cgD().lote[L.key] || {}).valor) > 0)) g.sinValor += L.items.length;
+      if (L.st === 'ok') g.lok++;
+      L.chk.forEach(x => { if (!x.e.length) g.ok++; else x.e.forEach(c => { g.errs[c] = (g.errs[c] || 0) + 1; }); });
+      if (L.st === 'sin') g.sin += L.items.length;
+      G.set(L.blk, g);
+    });
+    const all = [...G.values()], inc = g => g.ok < g.n;
+    let rows = all.sort((a, b) => b.n - a.n || a.blk.localeCompare(b.blk));
+    const nSin = rows.filter(g => g.sinValor).length, nHist = rows.filter(g => sinHist(g.blk)).length, nInc = rows.filter(inc).length, nOk = rows.length - nInc;
+    rows = rows.filter(g => (u.famF === 'todas' || (u.famF === 'sinvalor' ? g.sinValor : u.famF === 'inc' ? inc(g) : u.famF === 'ok' ? !inc(g) : sinHist(g.blk)))
       && (!q || norm(g.blk + ' ' + g.name).includes(q)));
+    const bn = all.reduce((a, g) => a + g.n, 0), bok = all.reduce((a, g) => a + g.ok, 0), bsin = all.reduce((a, g) => a + g.sin, 0), pct = bn ? Math.round(bok / bn * 100) : 100;
     const chip = (k, t, n) => `<button type="button" class="chip ${u.famF === k ? 'in' : ''}" style="border:0;cursor:pointer;padding:5px 11px" data-act="cgFamF" data-v="${k}">${t} ${fmtN(n)}</button>`;
+    const f = (lbl, html, cls) => `<label class="cgf${cls ? ' ' + cls : ''}"><span>${lbl}</span>${html}</label>`;
     const body = rows.map(g => { const h = H[g.blk], st = u.fam[g.blk] || {}, L0 = g.lotes[0], op = cgRefOpts(L0).opts, sug = op.find(o => o.src === 'car') || op.find(o => o.src === 'sig') || op.find(o => o.src === 'sim') || op.find(o => o.src === 'rub');
-      const vtxt = h && h.n ? `<b>${cgMoney(h.min)}${h.max !== h.min ? ' – ' + cgMoney(h.max) : ''}</b>` : h && h.late ? `<span class="w">${h.simb ? 'simbólico ' : ''}${cgMoney(h.lmed)} (${esc(h.lyrs)})</span>` : '<span class="w">sin historial</span>';
-      const par = op.filter(o => o.src === 'sim').map(o => `${esc(o.b)} · ${cgMoney(o.valor)}`).join('<br>') || (op.find(o => o.src === 'rub') ? 'rubro · ' + cgMoney(op.find(o => o.src === 'rub').valor) : '—');
-      const k = esc(g.blk);
-      return `<tr><td class="code">${k}</td><td style="min-width:150px"><b>${esc(g.name)}</b><div class="hint">${fmtN(g.lotes.length)} lote${g.lotes.length > 1 ? 's' : ''}${g.sinValor ? ` · ${fmtN(g.sinValor)} sin valor` : ' · con valor'}</div></td><td class="n"><b>${fmtN(g.n)}</b></td>
-        <td style="min-width:120px">${h && h.n ? `<b>${fmtN(h.n)}</b> · ${vtxt}${h.fecha ? `<div class="hint">${esc(cgDMY(h.fecha))}</div>` : ''}` : vtxt}${h && h.late && h.n ? `<div class="hint">+${fmtN(h.late)} posteriores</div>` : h && h.late ? `<div class="hint">${fmtN(h.late)} en SIGES</div>` : ''}</td><td class="hint" style="font-size:11.5px;min-width:90px">${par}</td>
-        <td><input type="number" min="0" step="0.01" class="cgfi" value="${st.valor ?? ''}" placeholder="${sug && sug.valor != null ? Math.round(sug.valor * 100) / 100 : '0.00'}" data-in="cgFv" data-b="${k}" data-f="valor"></td>
-        <td><input type="date" class="cgfi" value="${esc(st.fecha || '')}" placeholder="${esc(tope)}" data-in="cgFv" data-b="${k}" data-f="fecha"></td>
-        <td style="min-width:140px">${cgSel(cgList('formas'), st.forma, `class="cgfi" data-ch="cgFv" data-b="${k}" data-f="forma"`, 'Forma…')}<div style="height:4px"></div>${cgSel(cgList('fuentes'), st.fuente, `class="cgfi" data-ch="cgFv" data-b="${k}" data-f="fuente"`, 'Fuente…')}</td>
-        <td style="min-width:210px"><textarea rows="3" maxlength="600" class="cgfi" style="width:100%;resize:vertical" placeholder="Por qué va así o por qué se creó el código (queda como guía)" data-in="cgFv" data-b="${k}" data-f="obs">${esc(st.obs || '')}</textarea></td>
-        <td style="white-space:nowrap">${sug ? `<button type="button" class="btn sm" data-act="cgFamRef" data-b="${k}" title="Llenar con la referencia">↳ Ref.</button> ` : ''}<button type="button" class="btn sm pri" data-act="cgFamAp" data-b="${k}">Aplicar a ${fmtN(g.n)}</button></td></tr>`; }).join('');
-    return `<div class="card" style="padding:12px 14px"><div class="row" style="gap:8px;flex-wrap:wrap"><b>Valores por familia</b><span class="hint">Escriba el valor, la fecha y la observación una sola vez y se aplican a todos los lotes de la familia. Tope de fecha: <b>${esc(cgDMY(tope))}</b> (cámbielo en ⚙ Ajustes).</span><span style="flex:1"></span>
-      ${chip('todas', 'Todas', G.size)}${chip('sinvalor', 'Sin valor', nSin)}${chip('sinhist', 'Sin historial en SIGES', nHist)}<input type="search" placeholder="🔎 Familia…" value="${esc(u.famQ)}" data-in="cgFq" style="width:170px">
-      <label class="row hint" style="gap:6px"><input type="checkbox" data-ch="cgFvac"${u.famVac ? ' checked' : ''}> Solo donde esté vacío</label></div></div>
-      <div class="card" style="padding:0"><div class="tw"><table class="t cgft"><thead><tr><th>Fam.</th><th>Bien</th><th class="n">Nuevos</th><th>En SIGES (valor)</th><th>Parecida</th><th>Valor c/u</th><th>Fecha</th><th>Forma / Fuente</th><th>📝 Observación (constancia)</th><th></th></tr></thead><tbody>${body || '<tr><td colspan="10" class="hint" style="padding:14px">Nada con ese filtro.</td></tr>'}</tbody></table></div></div>
-      <p class="hint" style="margin:8px 4px">“Valor en SIGES” es el valor histórico registrado (con fecha ${esc(tope.slice(0, 4))} o anterior), no un precio de mercado. Los bienes con fecha posterior al tope y valor $1 se consideran simbólicos y no se usan.</p>`;
+      const vtxt = h && h.n ? `<b>${cgMoney(h.min)}${h.max !== h.min ? ' – ' + cgMoney(h.max) : ''}</b> · ${fmtN(h.n)} en SIGES${h.fecha ? ' · ' + esc(cgDMY(h.fecha)) : ''}` : h && h.late ? `<span class="w">${h.simb ? 'simbólico ' : ''}${cgMoney(h.lmed)} (${esc(h.lyrs)})</span> · ${fmtN(h.late)} en SIGES` : '<span class="w">sin historial en SIGES</span>';
+      const par = op.filter(o => o.src === 'sim').map(o => `${esc(o.b)} · <b>${cgMoney(o.valor)}</b>`).join(' · ') || (op.find(o => o.src === 'rub') ? 'rubro · <b>' + cgMoney(op.find(o => o.src === 'rub').valor) + '</b>' : '');
+      const k = esc(g.blk), ph = sug && sug.valor != null ? Math.round(sug.valor * 100) / 100 : '0.00', pr = g.n ? (g.ok / g.n * 100).toFixed(1) : 100, ps = g.n ? (g.sin / g.n * 100).toFixed(1) : 0, pe = Math.max(0, 100 - pr - ps).toFixed(1);
+      const errs = Object.entries(g.errs).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([c, n]) => `<span class="chip bad" title="${esc(CG_ERR[c] || c)}">${esc(CG_ERR[c] || c)} · ${fmtN(n)}</span>`).join('');
+      const inp = (fl, extra) => `data-in="cgFv" data-b="${k}" data-f="${fl}"${extra || ''}`;
+      return `<div class="cglot cgfam ${g.ok >= g.n ? 'st-ok' : g.sin === g.n ? 'st-sin' : 'st-err'}" data-b="${k}">
+        <div class="cgfh"><div class="cgfn"><span class="code">${k}</span> <b>${esc(g.name)}</b><div class="hint">${fmtN(g.lotes.length)} lote${g.lotes.length > 1 ? 's' : ''} · <b>${fmtN(g.n)}</b> bienes nuevos</div></div>
+          <div class="cgfp"><div class="row" style="gap:6px"><b>${fmtN(g.ok)} de ${fmtN(g.n)}</b><span class="hint">listos</span>${g.ok >= g.n ? '<span class="chip ok">✔ completa</span>' : ''}</div>
+            <div class="cgbar"><i style="width:${pr}%;background:var(--ok)"></i><i style="width:${pe}%;background:var(--ac)"></i><i style="width:${ps}%;background:var(--bad)"></i></div></div>
+          <div class="cgfb">${sug ? `<button type="button" class="btn sm" data-act="cgFamRef" data-b="${k}" title="Llenar con la referencia">↳ Ref.</button>` : ''}<button type="button" class="btn sm pri" data-act="cgFamAp" data-b="${k}">Aplicar a ${fmtN(g.n)}</button></div></div>
+        ${errs ? `<div class="cgfe">${errs}</div>` : ''}
+        <div class="cgfr hint">📊 <b>En SIGES:</b> ${vtxt}${par ? ` · <b>Parecida:</b> ${par}` : ''}</div>
+        <div class="cgh2">
+          ${f('Fecha adquisición', `<input type="date" class="cgfi" value="${esc(st.fecha || '')}" placeholder="${esc(tope)}" ${inp('fecha')}>`)}
+          ${f('Valor c/u ($)', `<input type="number" min="0" step="0.01" class="cgfi" value="${st.valor ?? ''}" placeholder="${ph}" ${inp('valor')}>`)}
+          ${f('Forma de adquisición', cgSel(cgList('formas'), st.forma, `class="cgfi" data-ch="cgFv" data-b="${k}" data-f="forma"`, 'Forma…'))}
+          ${f('Fuente de financiamiento', cgSel(cgList('fuentes'), st.fuente, `class="cgfi" data-ch="cgFv" data-b="${k}" data-f="fuente"`, 'Fuente…'))}
+          ${st.fuente === 'PROYECTOS VIGENTES' ? f('Proyecto', cgSel(CG_PROY, st.proy, `class="cgfi" data-ch="cgFv" data-b="${k}" data-f="proy"`, 'Elegir…')) : ''}
+          ${f('¿Valor estimado?', cgSel(cgList('est'), st.est || '', `class="cgfi" data-ch="cgFv" data-b="${k}" data-f="est"`, cgCfg().est ? 'Por defecto: ' + cgCfg().est : 'Elegir…'))}
+          ${f('N° documento de adquisición', `<input type="text" class="cgfi" maxlength="100" value="${esc(st.doc || '')}" placeholder="Factura, CCF, acta…" ${inp('doc')}>`)}
+          ${f('Proveedor', `<input type="text" class="cgfi" maxlength="150" value="${esc(st.prov || '')}" ${inp('prov')}>`)}
+          ${f('📝 Observación (constancia: por qué va así / por qué se creó el código)', `<textarea rows="2" maxlength="600" class="cgfi" style="width:100%;resize:vertical" placeholder="Queda como guía para el futuro y se carga a todos los bienes de la familia" ${inp('obs')}>${esc(st.obs || '')}</textarea>`, 'cgw')}
+        </div></div>`; }).join('');
+    return `<div class="card" style="padding:12px 14px"><div class="row" style="gap:8px;flex-wrap:wrap"><b>Valores por familia</b><span class="hint">Llene una vez y se aplica a todos los lotes de la familia. Tope de fecha: <b>${esc(cgDMY(tope))}</b> (cámbielo en ⚙ Ajustes).</span><span style="flex:1"></span>
+      ${chip('todas', 'Todas', G.size)}${chip('inc', 'Incompletas', nInc)}${chip('ok', 'Completas', nOk)}${chip('sinvalor', 'Sin valor', nSin)}${chip('sinhist', 'Sin historial en SIGES', nHist)}<input type="search" placeholder="🔎 Familia…" value="${esc(u.famQ)}" data-in="cgFq" style="width:170px">
+      <label class="row hint" style="gap:6px"><input type="checkbox" data-ch="cgFvac"${u.famVac ? ' checked' : ''}> Solo donde esté vacío</label></div>
+      <div class="row" style="gap:12px;margin-top:10px;align-items:center"><div style="flex:1"><div class="cgbar" style="height:11px;margin:0"><i style="width:${bn ? (bok / bn * 100).toFixed(1) : 100}%;background:var(--ok)"></i><i style="width:${bn ? ((bn - bok - bsin) / bn * 100).toFixed(1) : 0}%;background:var(--ac)"></i><i style="width:${bn ? (bsin / bn * 100).toFixed(1) : 0}%;background:var(--bad)"></i></div></div>
+        <span><b>${pct}%</b> · ${fmtN(bok)} de ${fmtN(bn)} bienes listos · ${fmtN(nOk)} de ${fmtN(G.size)} familias completas</span></div></div>
+      ${body || '<div class="card hint">Nada con ese filtro.</div>'}
+      <p class="hint" style="margin:8px 4px">“En SIGES” es el valor histórico registrado (con fecha ${esc(tope.slice(0, 4))} o anterior), no un precio de mercado. Los bienes con fecha posterior al tope y valor $1 se consideran simbólicos y no se usan. Verde = listo para subir · azul = falta algo · rojo = sin datos de compra.</p>`;
   },
   rev(A) {
     const grp = (map, kind) => Object.keys(map).map(c => {
@@ -374,7 +400,9 @@ INP.cgB = el => { cgSetB(el.dataset.k, el.dataset.f, el.value.trim()); const lk 
 INP.cgQ = debounce(el => { UI.cargo.q = el.value; UI.cargo.lim = 40; const A = MODS.cargo.A || cgAll(); $('#cgList').innerHTML = cgFiltra(A).slice(0, UI.cargo.lim).map(cgLoteHtml).join('') || '<div class="card hint">No hay lotes con ese filtro.</div>'; }, 250);
 INP.cgSelL = el => { const s = UI.cargo.sel; if (el.checked) s.add(el.dataset.k); else s.delete(el.dataset.k); cgBulkRefresh(); };
 INP.cgBk = el => { const b = UI.cargo.bulk, f = el.dataset.f; let v = el.value; if (f === 'valor') v = v === '' ? '' : Math.round(Number(v) * 100) / 100; else v = String(v).trim(); if (v === '' || v == null) delete b[f]; else b[f] = v; if (f === 'fuente') { if (v !== 'PROYECTOS VIGENTES') delete b.proy; cgBulkRefresh(); } };
-INP.cgFv = el => { const b = el.dataset.b, st = UI.cargo.fam[b] = Object.assign({}, UI.cargo.fam[b]), f = el.dataset.f; if (el.value === '') delete st[f]; else st[f] = f === 'valor' ? Math.round(Number(el.value) * 100) / 100 : f === 'obs' ? el.value.replace(/\s*[\r\n]+\s*/g, ' ').trim() : el.value; };
+INP.cgFv = el => { const b = el.dataset.b, st = UI.cargo.fam[b] = Object.assign({}, UI.cargo.fam[b]), f = el.dataset.f;
+  if (el.value === '') delete st[f]; else st[f] = f === 'valor' ? Math.round(Number(el.value) * 100) / 100 : (f === 'obs' || f === 'doc' || f === 'prov') ? el.value.replace(/\s*[\r\n]+\s*/g, ' ').trim() : el.value;
+  if (f === 'fuente') { if (st.fuente !== 'PROYECTOS VIGENTES') delete st.proy; const y = scrollY; render(); scrollTo(0, y); } };
 INP.cgFq = debounce(el => { UI.cargo.famQ = el.value; const pos = el.selectionStart; render(); const n = $('[data-in="cgFq"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } }, 250);
 INP.cgFvac = el => { UI.cargo.famVac = el.checked; };
 INP.cgVac = el => { UI.cargo.soloVac = el.checked; };
@@ -411,9 +439,10 @@ Object.assign(ACT, {
   },
   cgFamAp: b => {
     const A = MODS.cargo.A || cgAll(), st = UI.cargo.fam[b.dataset.b] || {}, ls = A.lotes.filter(x => x.blk === b.dataset.b && x.st !== 'carg');
-    const vals = { valor: st.valor, fecha: st.fecha, forma: st.forma, fuente: st.fuente, obs: st.obs }, hay = Object.keys(vals).filter(f => vals[f] !== undefined && vals[f] !== '' && vals[f] !== null);
-    if (!hay.length) return toast('Escriba un valor, fecha, forma, fuente u observación (o use ↳ Ref.).', true);
+    const vals = { valor: st.valor, fecha: st.fecha, forma: st.forma, fuente: st.fuente, proy: st.fuente === 'PROYECTOS VIGENTES' ? st.proy : undefined, est: st.est, doc: st.doc, prov: st.prov, obs: st.obs }, hay = Object.keys(vals).filter(f => vals[f] !== undefined && vals[f] !== '' && vals[f] !== null);
+    if (!hay.length) return toast('Llene al menos un dato (o use ↳ Ref.).', true);
     if (vals.valor !== undefined && vals.valor !== '' && !(Number(vals.valor) > 0)) return toast('El valor debe ser mayor que cero.', true);
+    if (vals.fuente === 'PROYECTOS VIGENTES' && !vals.proy) return toast('Elija el proyecto (la fuente es PROYECTOS VIGENTES).', true);
     let n = 0;
     ls.forEach(L => { const d = cgD().lote[L.key] || {}; let ch = false;
       hay.forEach(f => { if (UI.cargo.famVac && d[f] != null && d[f] !== '') return; cgSetL(L.key, f, f === 'valor' ? Math.round(Number(vals[f]) * 100) / 100 : vals[f]); ch = true; });
