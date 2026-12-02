@@ -56,19 +56,46 @@ MODS.asigubic = {
     ${ok ? '<div class="card" style="border-left:4px solid #2E7D32"><b>Todo cuadra:</b> cada bien tiene un código distinto y las cantidades coinciden por ubicación.</div>' : ''}
     <div class="card"><div class="row" style="align-items:flex-end"><div class="field" style="flex:1;min-width:200px"><span class="lbl">Buscar ubicación</span><input type="search" data-in="auQ" value="${esc(s.q)}" placeholder="A1, Colecturía, Galera…"></div>
       <label class="chk"><input type="checkbox" data-ch="auSolo"${s.solo ? ' checked' : ''}> Solo con problemas</label>
-      <button class="btn sm pri" type="button" data-act="auPdfAll">📄 PDF de todas</button><button class="btn sm" type="button" data-act="auCsv" data-u="">⬇ CSV de todas</button></div></div>
+      <button class="btn sm pri" type="button" data-act="auPdfAll">📄 PDF de todas las ubicaciones</button><button class="btn sm pri" type="button" data-act="auRep">📄 Reparto por familia (PDF)</button><button class="btn sm" type="button" data-act="auCsv" data-u="">⬇ CSV de todas</button></div></div>
     <div style="display:grid;grid-template-columns:minmax(200px,260px) minmax(0,1fr);gap:12px;align-items:start"><div class="card" style="max-height:70vh;overflow:auto;padding:8px">${list || '<span class="hint">Sin resultados</span>'}</div>${det}</div>`;
   }
 };
+const auEst = c => c.R === 'Conservado' ? 'Conserva' : c.R === 'NUEVO' ? 'Nuevo' : 'Recicla';
+function auRuns(L, key) {
+  const A = L.map(c => ({ c, s: auSuf(c.B) })).filter(x => x.s).sort((a, b) => (a.s.p > b.s.p ? 1 : a.s.p < b.s.p ? -1 : a.s.n - b.s.n)), out = [];
+  let i = 0;
+  while (i < A.length) { let j = i; while (j + 1 < A.length && A[j + 1].s.p === A[i].s.p && A[j + 1].s.n === A[j].s.n + 1 && key(A[j + 1].c) === key(A[i].c)) j++;
+    out.push({ a: A[i].c.B, b: A[j].c.B, n: j - i + 1, items: A.slice(i, j + 1).map(x => x.c) }); i = j + 1; }
+  return out;
+}
+function auAntes(items) {
+  if (!auAntes.I || auAntes.R !== R) { auAntes.I = {}; R.inv.forEach(o => { auAntes.I[o.code] = o.T || ''; }); auAntes.R = R; }
+  const S = [...new Set(items.filter(c => c.R !== 'NUEVO').map(c => auAntes.I[c.B] || '(sin ubic.)'))];
+  return items.every(c => c.R === 'NUEVO') ? '—' : S.slice(0, 3).join(', ') + (S.length > 3 ? ' +' + (S.length - 3) : '');
+}
+const auTCss = `<style>.tr th{background:#1F3864;color:#fff;font-size:8pt;padding:3pt;text-align:left}.tr td{border-bottom:.5pt solid #ccc;padding:2.5pt 3pt;font-size:8.5pt;vertical-align:top}.tr td.cd{font-family:Consolas,monospace;font-weight:bold;white-space:nowrap}.tr td.n{text-align:right}.tr tr{page-break-inside:avoid}.tr h2{font-size:10pt;color:#1F3864;margin:9pt 0 2pt;page-break-after:avoid}${auCss}</style>`;
+const auEstTag = e => `<span class="au-t ${e === 'Conserva' ? 'co' : e === 'Recicla' ? 'rc' : 'nu'}">${e}</span>`;
 function auReporte(us) {
-  const css = `<style>.tr th{background:#1F3864;color:#fff;font-size:8pt;padding:3pt;text-align:left}.tr td{border-bottom:.5pt solid #ccc;padding:2pt 3pt;font-size:8pt;vertical-align:top}.tr td.l{text-align:left}${auCss}</style>`;
-  return us.map(u => `<section class="doc tr">${css}${ttHead('CÓDIGOS POR UBICACIÓN · ' + u.u, u.tipo || 'Asignación de códigos')}
+  return us.map(u => {
+    const F = [...u.fam.keys()].sort(), rows = F.map(b => { const L = u.L.filter(c => c.D === b);
+      return auRuns(L, auEst).map((r, i) => `<tr><td>${i ? '' : esc(b)}</td><td>${i ? '' : esc(String(L[0].C || '').replace(/^🔒 ?/, ''))}</td><td class="cd">${esc(r.a)}</td><td class="cd">${r.n > 1 ? esc(r.b) : '—'}</td><td class="n">${r.n}</td><td>${auEstTag(auEst(r.items[0]))}</td><td>${esc(auAntes(r.items))}</td></tr>`).join('')
+        + L.filter(c => !auSuf(c.B)).map(() => `<tr><td></td><td></td><td colspan="5" style="color:#C62828">Bien sin código</td></tr>`).join(''); }).join('');
+    return `<section class="doc tr">${auTCss}${ttHead('CÓDIGOS A COLOCAR · ' + u.u, u.tipo || 'Asignación de códigos')}
     <div class="res">Bienes ${fmtN(u.n)} = Conservan ${fmtN(u.con)} + Reciclan ${fmtN(u.rec)} + Nuevos ${fmtN(u.nue)} · Registrado ${fmtN(u.reg)} ${u.cuadra ? '✓' : '✗'}</div>
-    <table><thead><tr><th>Bloque</th><th>Familia</th><th>Cant.</th><th>Códigos</th></tr></thead><tbody>${auFamTable(u, true)}</tbody></table></section>`).join('');
+    <table><thead><tr><th>Bloque</th><th>Familia</th><th>Desde</th><th>Hasta</th><th>Cant.</th><th>Qué es</th><th>Antes en SIGES</th></tr></thead><tbody>${rows}</tbody></table>
+    <p style="font-size:8pt;color:#555;margin-top:6pt">Desde–Hasta: códigos consecutivos de la misma familia. Conserva = el bien ya tiene ese código. Recicla = código de SIGES sin usar que se le coloca. Nuevo = código nuevo a cargar a SIGES.</p></section>`; }).join('');
+}
+function auReparto() {
+  const G = new Map(); R.cod.forEach(c => { if (!G.has(c.D)) G.set(c.D, []); G.get(c.D).push(c); });
+  const body = [...G.keys()].sort().map(b => { const L = G.get(b), runs = auRuns(L, c => c.E + '|' + auEst(c)), n0 = L.filter(c => !auSuf(c.B)).length;
+    return `<h2>${esc(b)} · ${esc(String(L[0].C || '').replace(/^🔒 ?/, ''))} <span style="font-weight:normal;color:#555">(${fmtN(L.length)} bienes)</span></h2><table><thead><tr><th>Desde</th><th>Hasta</th><th>Cant.</th><th>Ubicación donde se coloca</th><th>Qué es</th></tr></thead><tbody>`
+      + runs.map(r => `<tr><td class="cd">${esc(r.a)}</td><td class="cd">${r.n > 1 ? esc(r.b) : '—'}</td><td class="n">${r.n}</td><td>${esc(r.items[0].E)}</td><td>${auEstTag(auEst(r.items[0]))}</td></tr>`).join('') + (n0 ? `<tr><td colspan="5" style="color:#C62828">${n0} bienes sin código</td></tr>` : '') + '</tbody></table>'; }).join('');
+  return `<section class="doc tr">${auTCss}${ttHead('REPARTO DE CÓDIGOS POR FAMILIA', 'De qué código a qué código va a cada ubicación')}${body}</section>`;
 }
 Object.assign(ACT, {
   auSel: b => { UI.au.u = b.dataset.u; render(); },
   auPdf: () => { const u = auData().find(x => x.u === UI.au.u) || auVisible()[0]; if (u) ttRepModal(auReporte([u]), 'Codigos_' + String(u.u).replace(/\s+/g, '_')); },
+  auRep: () => ttRepModal(auReparto(), 'Reparto_de_codigos_por_familia_' + new Date().toISOString().slice(0, 10)),
   auPdfAll: () => ttRepModal(auReporte(auVisible()), 'Codigos_por_ubicacion_' + new Date().toISOString().slice(0, 10)),
   auCsv: b => {
     const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"', us = b.dataset.u ? auData().filter(u => u.u === b.dataset.u) : auData();
