@@ -44,6 +44,18 @@ function auFamTable(u, pdf) {
       return one(f, { n: A.length, con: st('Conserva'), rec: st('Recicla'), nue: st('Nuevo'), sin: A.filter(x => !x.B).length }, `<b>${esc(q)}</b> <span class="hint">· ${esc(f.desc)}</span>`); }).join('');
   }).join('');
 }
+/** Detalle de los problemas de una ubicación: qué códigos son, por qué y dónde más aparecen. */
+function auProb(u) {
+  const dec = D.dec || {}, mk = (c, extra) => `<tr><td class="code" style="white-space:nowrap">${esc(c.B || '—')}</td><td>${esc(String(c.C || '').replace(/^🔒 ?/, ''))}${au99(c) ? ` <span class="hint">· ${esc(auQue(c))}</span>` : ''}</td><td>${extra}</td></tr>`;
+  const go = (c, t) => c.B ? `<a href="#" data-act="auVerCf" data-k="${esc(c.B)}">${t}</a>` : '';
+  const sec = (tit, col, rows, ayuda) => rows.length ? `<div style="margin:8px 0"><b style="color:${col}">${tit} (${rows.length})</b> <span class="hint">${ayuda}</span><div class="tw"><table class="t"><thead><tr><th>Código</th><th>Bien</th><th>Detalle</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></div>` : '';
+  const dup = u.L.filter(c => c.__bad === 'dup').map(c => { const otros = R.cod.filter(x => x !== c && x.B === c.B); return mk(c, `También lo lleva: ${otros.map(x => `<b>${esc(String(x.C || '').replace(/^🔒 ?/, ''))}</b> en <b>${esc(x.E)}</b> (${esc(x.R === 'NUEVO' ? 'nuevo' : x.R === 'Conservado' ? 'conserva' : 'recicla')})`).join(' · ')}`); });
+  const conf = u.L.filter(c => c.__bad === 'conf').map(c => { const d = (dec[c.B] || {}).d, e = d || 'descargo'; return mk(c, `Marcado como <b>${esc(e)}</b>${d ? '' : ' (propuesta)'} en Confirmar pero se le asigna a este bien · ${go(c, 'ver en Confirmar')}`); });
+  const sin = u.L.filter(c => c.__bad === 'sin').map(c => mk(c, 'Este bien no recibió código'));
+  const malo = u.L.filter(c => norm(c.F) === 'MALO').map(c => mk(c, `Calidad MALO · lleva ${esc(c.R === 'NUEVO' ? 'código nuevo' : c.R === 'Conservado' ? 'su código' : 'código reciclado')}`));
+  const h = sec('🔁 Códigos repetidos', '#C62828', dup, 'el mismo código está asignado a más de un bien') + sec('⛔ Con código en descargo/eliminar', '#C62828', conf, 'el código sale del inventario pero se está usando para un bien contado') + sec('❓ Bienes sin código', '#C62828', sin, '') + sec('🛠 En mal estado', '#6B7280', malo, 'bienes contados en calidad MALO');
+  return h ? `<details open style="margin:6px 0"><summary style="cursor:pointer"><b>Detalle de lo que marca alerta</b></summary>${h}</details>` : '';
+}
 const auCss = `.au-t{display:inline-block;font-size:.8em;font-weight:700;padding:0 5px;border-radius:4px;margin-right:3px}.au-t.co{background:#E3F2E5;color:#2E7D32}.au-t.rc{background:#E4ECFA;color:#1F4E9E}.au-t.nu{background:#FDE9D0;color:#B35C00}.au-c div{margin:1px 0;word-break:break-word}`;
 MODS.asigubic = {
   html() {
@@ -59,6 +71,7 @@ MODS.asigubic = {
       <div class="row" style="margin:6px 0;align-items:center"><span class="hint">🔒 Fijados ${fmtN(cur.fijos)} de ${fmtN(cur.fijos + cur.sinfij + cur.rotos)}${cur.rotos ? ` · <b style="color:#C62828">${cur.rotos} ya no aplican</b>` : ''}</span>
         <button class="btn sm" type="button" data-act="auFijar" data-u="${esc(cur.u)}">🔒 Fijar esta ubicación</button><button class="btn sm" type="button" data-act="auLiberar" data-u="${esc(cur.u)}">🔓 Liberar</button></div>
       <p style="margin:8px 0">Bienes contados <b>${fmtN(cur.n)}</b> = Conservan <b>${fmtN(cur.con)}</b> + Reciclan <b>${fmtN(cur.rec)}</b> + Nuevos <b>${fmtN(cur.nue)}</b> · Registrado en conteo <b>${fmtN(cur.reg)}</b> ${cur.cuadra ? '<b style="color:#2E7D32">✓ cuadra</b>' : '<b style="color:#C62828">✗ no cuadra (' + (cur.n - cur.reg > 0 ? '+' : '') + (cur.n - cur.reg) + ')</b>'}${cur.malo ? ` · ${cur.malo} en mal estado` : ''}${cur.dup ? ` · <b style="color:#C62828">${cur.dup} código repetido</b>` : ''}${cur.sin ? ` · <b style="color:#C62828">${cur.sin} sin código</b>` : ''}${cur.conf ? ` · <b style="color:#C62828">${cur.conf} con código en descargo/eliminar</b>` : ''}</p>
+      ${auProb(cur)}
       <div class="tw"><table class="t"><thead><tr><th>Bloque</th><th>Familia</th><th class="n">Cant.</th><th>Códigos que lleva</th></tr></thead><tbody>${auFamTable(cur)}</tbody></table></div></div>`;
     return `<style>${auCss}</style>
     <div class="row" style="gap:10px;flex-wrap:wrap">${kp('Bienes contados', fmtN(R.cod.length), fmtN(all.length) + ' ubicaciones')}${kp('Códigos distintos', fmtN(new Set(codes).size), codes.length === R.cod.length ? 'uno por bien ✓' : 'faltan ' + (R.cod.length - codes.length), codes.length !== R.cod.length)}${kp('Repetidos', fmtN(T('dup')), 'mismo código a 2+ bienes', T('dup'))}${kp('En descargo/eliminar', fmtN(T('conf')), 'código asignado a un bien pero marcado para salir', T('conf'))}${kp('Códigos fijados', fmtN(T('fijos')) + ' / ' + fmtN(T('fijos') + T('sinfij') + T('rotos')), T('rotos') ? T('rotos') + ' fijados que ya no aplican' : T('sinfij') ? fmtN(T('sinfij')) + ' sin fijar' : 'todo fijado 🔒', T('rotos'))}${kp('No cuadran', fmtN(all.filter(u => !u.cuadra).length), 'ubicaciones: contados ≠ registrado', all.some(u => !u.cuadra))}</div>
@@ -133,6 +146,7 @@ Object.assign(ACT, {
     if (!confirm(us ? `Liberar ${fmtN(keys.length)} códigos fijados de esta ubicación? Podrán cambiar si cambia el conteo.` : 'Liberar TODOS los códigos fijados? Podrán cambiar si cambia el conteo.')) return;
     auFijarSave('api_g_fijarQuitar', keys, 'Códigos liberados 🔓');
   },
+  auVerCf: b => { const it = cfData().items.find(x => x.o.code === b.dataset.k); if (!it) return toast('Ese código no está en Confirmar', true); const s = UI.conf; s.tab = it.tab; s.q = b.dataset.k; s.rub = ''; s.fam = ''; s.solo = 'todos'; s.sel = {}; go('confirmar'); },
   auSel: b => { UI.au.u = b.dataset.u; render(); },
   auPdf: () => { const u = auData().find(x => x.u === UI.au.u) || auVisible()[0]; if (u) ttRepModal(auReporte([u]), 'Codigos_' + String(u.u).replace(/\s+/g, '_')); },
   auRep: () => ttRepModal(auReparto(), 'Reparto_de_codigos_por_familia_' + new Date().toISOString().slice(0, 10)),
