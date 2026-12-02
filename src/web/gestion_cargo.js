@@ -52,6 +52,8 @@ function cgDui(u) {
 
 /** Descripción del catálogo del bloque (sin marcas del conteo como ↺ o 🔒). */
 function cgDescCat(c) { const x = R.cat.find(y => y.A === c.D && !y.blank); const d = x && String(x.F || '').trim(); return d && !/^⚠/.test(d) ? d : String(c.C || '').replace(/^(🔒|↺)\s*/, '').replace(/\s*·\s*tenía etiqueta.*$/, '').trim(); }
+/** Familias 99 («Otros no incluidos en este rubro»): qué es cada bien se escribió en las observaciones del conteo. */
+const cgObs = c => String((c.row && c.row.src && c.row.src.obs) || (c.row && c.row.Q) || '').replace(/\[REVISAR:[^\]]*\]/g, '').replace(/\s*[\r\n]+\s*/g, ' / ').trim();
 /** Lotes (un registro del conteo) con sus bienes de código NUEVO. Se recalcula cuando cambia el motor. */
 function cgLotes() {
   if (cgLotes.R === R) return cgLotes.v;
@@ -60,7 +62,7 @@ function cgLotes() {
     if (c.R !== 'NUEVO') return;
     const rid = c.row.id != null && c.row.id !== '' ? String(c.row.id) : 'x' + c.row.ROW;
     let L = by.get(rid);
-    if (!L) { L = { key: 'r:' + rid, rid, row: c.row, reg: regs.get(rid) || {}, blk: c.D, ubic: c.E, descCat: cgDescCat(c), items: [] }; by.set(rid, L); lotes.push(L); }
+    if (!L) { L = { key: 'r:' + rid, rid, row: c.row, reg: regs.get(rid) || {}, blk: c.D, ubic: c.E, catName: cgDescCat(c), es99: /99$/.test(String(c.D)), obs: /99$/.test(String(c.D)) ? cgObs(c) : '', items: [] }; L.descCat = L.obs ? L.obs.slice(0, 200) : L.catName; by.set(rid, L); lotes.push(L); }
     L.items.push({ c, key: 'i:' + rid + '#' + c.K, code: c.B, k: c.K });
   });
   cgLotes.R = R; cgLotes.v = lotes; return lotes;
@@ -150,7 +152,7 @@ function cgLoteHtml(L) {
   const f = (lbl, html, cls) => `<label class="cgf${cls ? ' ' + cls : ''}"><span>${lbl}</span>${html}</label>`;
   const bad = c => errs.includes(c) ? ' bad' : '';
   let h = `<div class="cglot st-${L.st}" id="cg_${esc(L.key.slice(2))}" data-k="${esc(L.key)}">
-    <div class="cgh"><div class="cgt"><div class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" class="cgck" data-ch="cgSelL" data-k="${esc(L.key)}"${UI.cargo.sel.has(L.key) ? ' checked' : ''}${dis} title="Seleccionar para llenar varios a la vez">${cgChip(L)}</div><b>${esc(ld.desc || L.descCat)} · ${L.items.length} bien${L.items.length > 1 ? 'es' : ''}</b><small class="code">${esc(cgRange(L))} · ${esc(L.ubic)}</small></div>
+    <div class="cgh"><div class="cgt"><div class="row" style="gap:8px;flex-wrap:nowrap"><input type="checkbox" class="cgck" data-ch="cgSelL" data-k="${esc(L.key)}"${UI.cargo.sel.has(L.key) ? ' checked' : ''}${dis} title="Seleccionar para llenar varios a la vez">${cgChip(L)}</div><b>${esc(ld.desc || L.descCat)} · ${L.items.length} bien${L.items.length > 1 ? 'es' : ''}</b><small class="code">${esc(cgRange(L))} · ${esc(L.ubic)}</small>${L.es99 ? (L.obs ? `<small class="cgobs">📝 Observaciones del conteo: ${esc(L.obs)}</small>` : '<small class="cgobs" style="color:var(--bad)">⚠ Sin detalle en observaciones: escriba qué es en «Descripción en SIGES»</small>') : ''}</div>
       ${f('Fecha adquisición', `<input type="date" value="${esc(ld.fecha || '')}" max="${ymdL(new Date())}" data-ch="cgL" data-k="${esc(L.key)}" data-f="fecha"${dis}>`, bad('fecha'))}
       ${f('Valor c/u ($)', `<input type="number" min="0" step="0.01" value="${ld.valor ?? ''}" data-ch="cgL" data-k="${esc(L.key)}" data-f="valor" placeholder="0.00"${dis}>`, bad('valor'))}
       ${f('Forma de adquisición', cgSel(cgList('formas'), ld.forma, `data-ch="cgL" data-k="${esc(L.key)}" data-f="forma"${dis}`), bad('forma'))}
@@ -179,7 +181,7 @@ function cgLoteHtml(L) {
 function cgFiltra(A) {
   const u = UI.cargo, q = norm(u.q);
   return A.lotes.filter(L => (!u.rub || L.blk.slice(0, 2) === u.rub) && (!u.blk || L.blk === u.blk) && (u.f === 'todos' || (u.f === 'err' ? L.st === 'err' || L.st === 'sin' : L.st === u.f)) && (!u.e || L.chk.some(x => x.e.includes(u.e) || x.w.includes(u.e)))
-    && (!q || norm([L.descCat, L.ubic, L.blk, ...L.items.map(i => i.code), (cgD().lote[L.key] || {}).doc].join(' ')).includes(q)));
+    && (!q || norm([L.descCat, L.obs, L.ubic, L.blk, ...L.items.map(i => i.code), (cgD().lote[L.key] || {}).doc].join(' ')).includes(q)));
 }
 /** Barra de familias (rubro) y bloques, como en Conteo. */
 function cgGrupos(A) {
@@ -190,7 +192,7 @@ function cgGrupos(A) {
   if (u.rub) {
     const blks = new Map(); rubs.get(u.rub)?.forEach(L => { if (!blks.has(L.blk)) blks.set(L.blk, []); blks.get(L.blk).push(L); });
     h += `<div class="lpills" style="margin-top:10px">${[...blks.keys()].sort().map(b => { const Ls = blks.get(b), e = ne(Ls), carg = Ls.every(L => L.st === 'carg');
-      return `<button type="button" class="lpill ${carg ? 'e-revision' : e ? 'e-proceso' : 'e-cerrada'}${u.blk === b ? ' on' : ''}" data-act="cgBlk" data-v="${esc(b)}"><b>${esc(b)} · ${esc(Ls[0].descCat)}</b><small>${fmtN(nb(Ls))} bienes · ${Ls.length} lote${Ls.length > 1 ? 's' : ''}${e ? ` · <em>⚠ ${fmtN(e)}</em>` : ' · ✔'}</small></button>`; }).join('')}</div>`;
+      return `<button type="button" class="lpill ${carg ? 'e-revision' : e ? 'e-proceso' : 'e-cerrada'}${u.blk === b ? ' on' : ''}" data-act="cgBlk" data-v="${esc(b)}"><b>${esc(b)} · ${esc(Ls[0].catName)}</b><small>${fmtN(nb(Ls))} bienes · ${Ls.length} lote${Ls.length > 1 ? 's' : ''}${e ? ` · <em>⚠ ${fmtN(e)}</em>` : ' · ✔'}</small></button>`; }).join('')}</div>`;
   }
   return h;
 }
