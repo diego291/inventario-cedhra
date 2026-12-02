@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.28.0';
+var NUCLEO_VERSION = '9.29.0';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -1001,7 +1001,7 @@ var Motor = (function () {
     function esNo99(x) { return no99 && /99$/.test(S(x).trim()); }
     var npSet = {}; (input.np || []).forEach(function (p) { if (S(p[0]) !== '' && S(p[1]) !== '') npSet[U(trim(p[0])) + '|' + U(p[1])] = 1; });   // (extensión de la app) "Numerar primero": ubicación|bloque
     var rcMap = {}; (input.rc || []).forEach(function (p) { if (S(p[0]) !== '' && !(U(p[0]) in rcMap)) rcMap[U(p[0])] = S(p[1]); });
-    var relSet = input.rel || {}, exclSet = input.excl || {};   // (extensión de la app) decisiones confirmadas: rel = liberar reservado, excl = no reciclar (descargo/eliminar)
+    var relSet = input.rel || {}, exclSet = input.excl || {}, decConsSet = input.cons || {};   // (extensión de la app) decisiones confirmadas: rel = liberar reservado, excl = no reciclar (descargo/eliminar)
     var consDesde = S(cfg.consDesde).slice(0, 10), consSerie = S(cfg.consSerie) === 'Sí';
     inv.forEach(function (o) {
       // Y ¿RESERVADO?
@@ -1050,7 +1050,7 @@ var Motor = (function () {
       r.AN = r.AO >= 0 ? inv[r.AO].blk : '';
       r.AR = r.AO >= 0 && r.AN !== '' && r.AQ !== '?' && U(r.AQ) !== U(r.AN);
       r.AJ = (r.AO < 0 || r.AR) ? -1 : r.AO;
-      if (r.AJ >= 0 && inv[r.AJ].reqU !== '' && U(trim(inv[r.AJ].reqU)) !== U(trim(r.C))) { r.locMis = inv[r.AJ].reqU; r.AJ = -1; }   // (extensión de la app)
+      if (r.AJ >= 0 && inv[r.AJ].reqU !== '' && !decConsSet[U(inv[r.AJ].code)] && U(trim(inv[r.AJ].reqU)) !== U(trim(r.C))) { r.locMis = inv[r.AJ].reqU; r.AJ = -1; }   // (extensión de la app)
       if (r.AJ < 0) r.AL = false;
       else {
         var last = r.AJ + Math.max(1, Nn(r.L)) - 1;
@@ -1195,6 +1195,7 @@ var Motor = (function () {
       else if (reciclar && o.AA !== '' && o.AA <= o.Q) o.R = 'Reasignado';
       else o.R = 'Sin asignar';
       if (fixBlk[U(o.N)] && o.X === 0 && o.AF === '') o.R = usedRec[U(o.code)] ? 'Reasignado' : 'Sin asignar';
+      if (o.extra && o.X === 0 && o.AF === '' && decConsSet[U(o.code)]) o.R = 'Conservado';   // (extensión de la app) código agregado que se dejó como «conservar»: no se cuenta ni se toca
       // AH / AI corrección de familia
       if (o.AF === '') { o.AH = ''; o.AI = ''; }
       else {
@@ -1365,9 +1366,9 @@ var Motor = (function () {
     });
     var reclasif = { tot: { descargar: reclDet.length, encontrados: reclDet.filter(function (x) { return x.H !== ''; }).length, sinBien: reclDet.filter(function (x) { return x.H === ''; }).length }, det: reclDet };
     var consvDet = inv.filter(function (o) { return o.Y === 'Sí'; }).map(function (o) {
-      return { A: o.AC, B: o.code, C: o.desc, D: o.marca, E: o.modelo, F: o.serie, G: o.fecha, H: o.M, I: o.X > 0 ? '✔ Conservado' : 'Pendiente: en CONTEO escriba este código' + (o.serie !== '' ? ' o su serie' : ''), J: o.T, inv: o };
+      return { A: o.AC, B: o.code, C: o.desc, D: o.marca, E: o.modelo, F: o.serie, G: o.fecha, H: o.M, I: o.X > 0 || o.R === 'Conservado' ? '✔ Conservado' : 'Pendiente: en CONTEO escriba este código' + (o.serie !== '' ? ' o su serie' : ''), J: o.T, inv: o };
     });
-    var conservar = { tot: { reservados: consvDet.length, conservados: inv.filter(function (o) { return o.Y === 'Sí' && o.X > 0; }).length, pendientes: 0, fuera: inv.filter(function (o) { return o.Y !== 'Sí' && o.X > 0; }).length }, det: consvDet };
+    var conservar = { tot: { reservados: consvDet.length, conservados: inv.filter(function (o) { return o.Y === 'Sí' && (o.X > 0 || o.R === 'Conservado'); }).length, pendientes: 0, fuera: inv.filter(function (o) { return o.Y !== 'Sí' && o.X > 0; }).length }, det: consvDet };
     conservar.tot.pendientes = conservar.tot.reservados - conservar.tot.conservados;
 
     /* ---------- FICHA_UBICACION ---------- */
@@ -1420,9 +1421,9 @@ var Motor = (function () {
    */
   function fromApp(base, regs, locs, dec, fijos) {
     locs = locs || [];
-    var rel = {}, excl = {};
+    var rel = {}, excl = {}, cons = {};
     var fij = {}; Object.keys(fijos || {}).forEach(function (k) { var v = fijos[k]; v = v && typeof v === 'object' ? v.c : v; if (v) fij[k] = v; });
-    Object.keys(dec || {}).forEach(function (k) { var d = dec[k] && dec[k].d; if (!/^\d{5}-\d{4}-\d{4}$/.test(k)) return; if (d === 'reasignar') rel[U(k)] = 1; else if (d === 'descargo' || d === 'eliminar') excl[U(k)] = 1; });
+    Object.keys(dec || {}).forEach(function (k) { var d = dec[k] && dec[k].d; if (!/^\d{5}-\d{4}-\d{4}$/.test(k)) return; if (d === 'reasignar') rel[U(k)] = 1; else if (d === 'descargo' || d === 'eliminar') excl[U(k)] = 1; else if (d === 'conservar') cons[U(k)] = 1; });
     var lista = locs.filter(function (l) { return !l.nueva; }).concat(locs.filter(function (l) { return l.nueva; }));
     var ord = {}; lista.forEach(function (l, i) { var k = U(trim(l.n)); if (!(k in ord)) ord[k] = i; });
     var catD = {}; (base.cat || []).forEach(function (c) { var k = S(c.c); if (k !== '' && !(k in catD)) catD[k] = S(c.inst) !== '' ? S(c.inst) : S(c.manual); });
@@ -1443,7 +1444,7 @@ var Motor = (function () {
       };
     });
     var ubic = lista.map(function (l) { return { n: trim(l.n), tipo: S(l.t), edif: S(l.z), resp: S(l.r), activa: (l.a === false || l.a === 'No') ? 'No' : 'Sí' }; });
-    return { fij: fij, rel: rel, excl: excl, cfg: base.cfg || {}, ubic: ubic, consBlq: base.consBlq || [], rc: base.rc || [], np: base.np || [], no99: S((base.cfg || {}).reciclar99) !== 'Sí', cat: base.cat || [], rubros: base.rubros || [], eq: base.eq || [], inv: (base.inv || []).concat((base.extra || []).map(function (x) {
+    return { fij: fij, rel: rel, excl: excl, cons: cons, cfg: base.cfg || {}, ubic: ubic, consBlq: base.consBlq || [], rc: base.rc || [], np: base.np || [], no99: S((base.cfg || {}).reciclar99) !== 'Sí', cat: base.cat || [], rubros: base.rubros || [], eq: base.eq || [], inv: (base.inv || []).concat((base.extra || []).map(function (x) {
       var c = S(x.code).toUpperCase();
       return { code: c, inst: c.slice(0, 5), blk: c.slice(6, 10), correl: Nn(c.slice(11)), desc: catD[c.slice(6, 10)] || '', marca: '', modelo: '', serie: S(x.serie),
         fecha: S(x.fecha).slice(0, 10), valor: Nn(x.valor), calidad: '', asig: S(x.ubic), manual: 'Sí', reqU: S(x.ubic), extra: true };

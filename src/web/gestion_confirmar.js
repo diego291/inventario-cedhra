@@ -16,9 +16,9 @@ function cfData() {
   const mal = new Set(((R.etiquetas && R.etiquetas.det) || []).filter(x => x.G === 'Incorrecta').map(x => x.B));
   const items = R.inv.map(o => {
     const v = String(o.V || '');
-    const k = mal.has(o.code) || /^Etiqueta MAL/i.test(v) ? 'etiqueta' : o.R === 'Conservado' ? 'cons' : o.R === 'Reasignado' ? 'asig' : /^FAMILIA/i.test(v) ? 'mal' : /^Código RESERVADO/i.test(v) ? 'res' : 'sob';
+    const k = mal.has(o.code) || /^Etiqueta MAL/i.test(v) ? 'etiqueta' : o.R === 'Conservado' ? 'cons' : o.R === 'Reasignado' ? 'asig' : /^FAMILIA/i.test(v) ? 'mal' : /^Código RESERVADO/i.test(v) || (o.extra && /^Código AGREGADO/i.test(v)) ? 'res' : 'sob';
     const tab = k === 'cons' ? 'asig' : k;
-    return { o, k, tab, prop: CF_PROP[k] };
+    return { o, k, tab, prop: o.extra && k === 'res' ? 'conservar' : CF_PROP[k] };   // un código agregado después del corte que no se contó se propone «conservar», nunca descargo
   });
   const idx = {}, sin = [];
   R.cod.forEach(c => { const id = c.row.id != null && c.row.id !== '' ? String(c.row.id) : 'x' + c.row.ROW; idx[id] = (idx[id] || 0) + 1; if (c.R === 'NUEVO' && norm(c.F) === 'MALO') sin.push({ c, key: 'REG:' + id + ':' + idx[id] }); });
@@ -47,7 +47,7 @@ function cfSinUsados() {
 /** Por cada bien contado en MALO sin código: elige un código sobrante (a descargo) de su misma familia y prefijo, el más antiguo primero. */
 function cfSinPlan(L) {
   const usados = cfSinUsados(), por = {};
-  cfData().items.filter(it => it.tab === 'sob' && (cfEff(it) === 'descargo' || cfEff(it) === 'eliminar') && !usados[it.o.code.toUpperCase()]).forEach(it => {
+  cfData().items.filter(it => it.tab === 'sob' && !it.o.extra && (cfEff(it) === 'descargo' || cfEff(it) === 'eliminar') && !usados[it.o.code.toUpperCase()]).forEach(it => {
     const k = it.o.code.slice(0, 10); (por[k] = por[k] || []).push(it); });
   Object.values(por).forEach(a => a.sort((x, y) => String(x.o.fecha || '').localeCompare(String(y.o.fecha || '')) || x.o.code.localeCompare(y.o.code)));
   const out = [], falta = {};
