@@ -35,8 +35,8 @@ const CG_ERR = { cod: 'Código inválido o sin calcular', dup: 'Código repetido
   sede: 'La sede del código no es de esta institución', fecha: 'Falta la fecha de adquisición o no es válida', valor: 'Falta el valor de adquisición', forma: 'Falta la forma de adquisición',
   fuente: 'Falta la fuente de financiamiento', proy: 'Falta el proyecto (la fuente es PROYECTOS VIGENTES)', est: 'Falta indicar si el valor es estimado', cat: 'Sin categoría SIGES',
   asig: 'Sin "Asignado a" (DUI del responsable)', veh: 'Faltan datos del vehículo (placa, motor, chasis, VIN, color)', desc: 'Descripción de más de 500 caracteres', cal: 'Calidad no reconocida' };
-const CG_WARN = { mms: 'Equipo sin marca, modelo o serie (SIGES lo pide salvo mobiliario y vehículos)', ffor: 'Esa fuente no aparece en el formulario de SIGES: confírmela', exp: 'El código cambió desde la última descarga', sem: 'Animales: revise clasificación y categoría' };
-UI.cargo = { tab: 'lotes', f: 'todos', e: '', q: '', open: {}, lim: 40, inclCarg: false, rub: '', blk: '', sel: new Set(), bulk: {}, soloVac: false };
+const CG_WARN = { mms: 'Equipo sin marca, modelo o serie (SIGES lo pide salvo mobiliario y vehículos)', ffor: 'Esa fuente no aparece en el formulario de SIGES: confírmela', exp: 'El código cambió desde la última descarga', sem: 'Animales: revise clasificación y categoría', tope: 'Fecha de adquisición posterior al tope (los códigos nuevos deben ser de 2018 o antes, según el contador)' };
+UI.cargo = { fam: {}, famF: 'todas', famQ: '', famVac: true, tab: 'lotes', f: 'todos', e: '', q: '', open: {}, lim: 40, inclCarg: false, rub: '', blk: '', sel: new Set(), bulk: {}, soloVac: false };
 
 const cgD = () => D.cargo || (D.cargo = { cfg: {}, lote: {}, bien: {} });
 const cgCfg = () => cgD().cfg || {};
@@ -66,6 +66,60 @@ function cgLotes() {
     L.items.push({ c, key: 'i:' + rid + '#' + c.K, code: c.B, k: c.K });
   });
   cgLotes.R = R; cgLotes.v = lotes; return lotes;
+}
+
+/* ---------- referencias: lo que ya tuvimos (SIGES anterior), familias parecidas y lo ya cargado ---------- */
+const cgTope = () => cgCfg().tope || '2018-12-31';
+const cgMed = a => { a = a.slice().sort((x, y) => x - y); const n = a.length; return n ? (n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2) : null; };
+const cgMoney = v => v == null ? '—' : '$' + (Math.round(v * 100) / 100).toLocaleString('en-US', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+const cgToks = t => String(t || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^A-Z0-9]+/).filter(w => w.length >= 4);
+function cgRefHist() {
+  const tope = cgTope();
+  if (cgRefHist.R === R && cgRefHist.t === tope) return cgRefHist.v;
+  const H = {}, rub = {};
+  R.inv.forEach(o => { const v = N0(o.valor), f = String(o.fecha || '').slice(0, 10); if (!(v > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(f)) return;
+    const h = H[o.blk] || (H[o.blk] = { ok: [], late: [] }); (f <= tope ? h.ok : h.late).push({ v, f });
+    if (f <= tope) (rub[String(o.blk).slice(0, 2)] = rub[String(o.blk).slice(0, 2)] || []).push(v); });
+  const out = {}, nm = b => { const x = R.cat.find(y => y.A === b && !y.blank); return x ? String(x.F || '') : ''; };
+  Object.keys(H).forEach(b => { const h = H[b], vs = h.ok.map(x => x.v), lv = h.late.map(x => x.v), cnt = {};
+    h.ok.forEach(x => cnt[x.f] = (cnt[x.f] || 0) + 1);
+    const moda = Object.keys(cnt).sort((a, c) => cnt[c] - cnt[a] || a.localeCompare(c))[0] || '';
+    const yrs = {}; h.late.forEach(x => yrs[x.f.slice(0, 4)] = (yrs[x.f.slice(0, 4)] || 0) + 1);
+    out[b] = { n: vs.length, min: vs.length ? Math.min(...vs) : null, max: vs.length ? Math.max(...vs) : null, med: cgMed(vs), fecha: moda,
+      late: lv.length, lmed: cgMed(lv), lyrs: Object.keys(yrs).sort().join('/'), simb: lv.length > 0 && cgMed(lv) < 2, name: nm(b) }; });
+  const v = { H: out, rub: Object.fromEntries(Object.keys(rub).map(k => [k, cgMed(rub[k])])), nm };
+  cgRefHist.R = R; cgRefHist.t = tope; cgRefHist.v = v; return v;
+}
+/** Familias parecidas (mismo rubro y palabras en común) que sí tienen valores usables. */
+function cgSimilares(blk) {
+  const { H, nm } = cgRefHist(), t0 = cgToks(nm(blk) || (R.cat.find(y => y.A === blk) || {}).F);
+  if (!t0.length) return [];
+  return Object.keys(H).filter(b => b !== blk && b.slice(0, 2) === blk.slice(0, 2) && H[b].n).map(b => ({ b, h: H[b], sc: cgToks(H[b].name).filter(w => t0.includes(w)).length }))
+    .filter(x => x.sc).sort((a, c) => c.sc - a.sc || c.h.n - a.h.n).slice(0, 3);
+}
+/** Opciones de referencia para un lote: cada una trae lo que llenaría (valor, fecha, forma, fuente). */
+function cgRefOpts(L) {
+  const { H, rub } = cgRefHist(), h = H[L.blk], tope = cgTope(), A = MODS.cargo.A || cgAll(), opts = [], info = { h, tope };
+  const car = (A.car[L.blk] || []).filter(x => x.key !== L.key);
+  if (car.length) { const c = {}, mode = f => { const k = {}; car.forEach(x => { const v = x.d[f]; if (v != null && v !== '') k[v] = (k[v] || 0) + 1; }); return Object.keys(k).sort((a, b) => k[b] - k[a])[0]; };
+    const o = { id: 'car', src: 'car', valor: Number(mode('valor')) || null, fecha: mode('fecha') || '', forma: mode('forma') || '', fuente: mode('fuente') || '', n: car.reduce((a, x) => a + x.n, 0) }; opts.push(o); }
+  if (h && h.n) opts.push({ id: 'sig', src: 'sig', valor: h.med, fecha: h.fecha || tope, n: h.n });
+  else if (h && h.late && !h.simb) opts.push({ id: 'sig', src: 'late', valor: h.lmed, fecha: tope, n: h.late });
+  if (!(h && (h.n || (h.late && !h.simb)))) { cgSimilares(L.blk).forEach(x => opts.push({ id: 'sim:' + x.b, src: 'sim', valor: x.h.med, fecha: x.h.fecha || tope, b: x.b, name: x.h.name, n: x.h.n })); }
+  const rm = rub[String(L.blk).slice(0, 2)]; if (rm != null && !opts.some(o => o.src === 'sig' || o.src === 'sim')) opts.push({ id: 'rub', src: 'rub', valor: rm, fecha: tope });
+  info.opts = opts; return info;
+}
+function cgRefHtml(L) {
+  if (L.st === 'carg') return '';
+  const { h, tope, opts } = cgRefOpts(L), btn = (o, t) => `<button type="button" class="cgu" data-act="cgUsar" data-k="${esc(L.key)}" data-w="${esc(o.id)}">${t}</button>`, bits = [];
+  if (h && h.n) bits.push(`en SIGES <b>${fmtN(h.n)}</b> de esta familia · <b>${cgMoney(h.min)}${h.max !== h.min ? ' – ' + cgMoney(h.max) : ''}</b>${h.max !== h.min ? ` (típico <b>${cgMoney(h.med)}</b>)` : ''} · fecha <b>${esc(cgDMY(h.fecha))}</b>`);
+  if (h && h.late) bits.push(`<span class="w">⚠ ${fmtN(h.late)} con fecha de ${esc(h.lyrs)} (posterior a ${esc(tope.slice(0, 4))}) a ${cgMoney(h.lmed)}${h.simb ? ' <b>valor simbólico</b>' : ''}: ${h.simb ? 'no sirven de referencia' : 'sirven de valor, no de fecha'}</span>`);
+  if (!h || (!h.n && !h.late)) bits.push('<span class="w">Sin historial de esta familia en SIGES</span>');
+  const car = opts.find(o => o.src === 'car'); if (car) bits.push(`<b>Ya cargaste</b> ${fmtN(car.n)} de esta familia: <b>${cgMoney(car.valor)}</b>${car.forma ? ' · ' + esc(car.forma) : ''}${car.fuente ? ' · ' + esc(car.fuente) : ''} ${btn(car, 'Copiar')}`);
+  opts.filter(o => o.src === 'sim').forEach(o => bits.push(`parecida <b>${esc(o.b)} ${esc(o.name)}</b> · ${cgMoney(o.valor)} (${fmtN(o.n)}) ${btn(o, 'Usar ' + cgMoney(o.valor))}`));
+  const r = opts.find(o => o.src === 'rub'); if (r) bits.push(`típico del rubro: <b>${cgMoney(r.valor)}</b> ${btn(r, 'Usar')}`);
+  const s = opts.find(o => o.src === 'sig'); if (s) bits.push(btn(s, 'Usar ' + cgMoney(s.valor) + ' y ' + cgDMY(s.fecha)));
+  return `<div class="cgref"><b>📊 Referencia</b> · ${bits.join(' · ')}<small>Son valores históricos de SIGES, no de mercado. Fechas: los códigos nuevos van con fecha ${esc(cgDMY(tope))} o anterior.</small></div>`;
 }
 /** Valores finales de un bien tal como irán a la plantilla. */
 function cgVals(L, it) {
@@ -108,6 +162,7 @@ function cgCheck(L, it, ctx) {
   if (!['MOBILIARIOS', 'VEHICULOS DE TRANSPORTE'].includes(v.cat) && ![v.marca, v.modelo, v.serie].every(x => String(x).trim())) w.push('mms');
   if (v.exp && v.exp !== v.code && !v.carg) w.push('exp');
   if (v.clasif === 'SEMOVIVIENTES') w.push('sem');
+  if (/^\d{4}-\d{2}-\d{2}$/.test(v.fecha) && v.fecha > cgTope()) w.push('tope');
   return { v, e, w };
 }
 function cgAll() {
@@ -124,7 +179,8 @@ function cgAll() {
     if (L.sinCompra) sin += L.items.length;
     L.chk.forEach(x => { if (!x.e.length && x.v.valor > 0) valor += x.v.valor; });
   });
-  return { lotes, n, ok, err, carg, sin, valor };
+  const car = {}; lotes.forEach(L => { const d = cgD().lote[L.key]; if (d && Number(d.valor) > 0) (car[L.blk] = car[L.blk] || []).push({ key: L.key, d, n: L.items.length }); });
+  return { lotes, n, ok, err, carg, sin, valor, car };
 }
 
 /* ---------- guardar (en lote, sin perder el foco) ---------- */
@@ -159,6 +215,7 @@ function cgLoteHtml(L) {
       ${f('Fuente de financiamiento', cgSel(cgList('fuentes'), ld.fuente, `data-ch="cgL" data-k="${esc(L.key)}" data-f="fuente"${dis}`), bad('fuente'))}
       ${f('¿Valor estimado?', cgSel(cgList('est'), ld.est || '', `data-ch="cgL" data-k="${esc(L.key)}" data-f="est"${dis}`, cgCfg().est ? 'Por defecto: ' + cgCfg().est : 'Elegir…'), bad('est'))}
       <div class="cgb"><button class="btn sm ghost" type="button" data-act="cgCopy" data-k="${esc(L.key)}" title="Copiar datos de compra">📋</button><button class="btn sm ghost" type="button" data-act="cgPaste" data-k="${esc(L.key)}" title="Pegar datos de compra"${dis}>📥</button>${lock ? `<button class="btn sm ghost" type="button" data-act="cgDescL" data-k="${esc(L.key)}" title="Quitar la marca de cargado">↩</button>` : ''}<button class="btn sm" type="button" data-act="cgOpen" data-k="${esc(L.key)}">${open ? '▴' : '▾'}</button></div></div>
+    ${cgRefHtml(L)}
     <div class="cgh2">${ld.fuente === 'PROYECTOS VIGENTES' ? f('Proyecto', cgSel(CG_PROY, ld.proy, `data-ch="cgL" data-k="${esc(L.key)}" data-f="proy"${dis}`), 'w2' + bad('proy')) : ''}
       ${f('N° documento de adquisición', `<input type="text" maxlength="100" value="${esc(ld.doc || '')}" data-ch="cgL" data-k="${esc(L.key)}" data-f="doc" placeholder="Factura, CCF, acta…"${dis}>`)}
       ${f('Proveedor', `<input type="text" maxlength="150" value="${esc(ld.prov || '')}" data-ch="cgL" data-k="${esc(L.key)}" data-f="prov"${dis}>`)}
@@ -219,13 +276,13 @@ function cgHead(A) {
   return `<div class="card cgtop"><div class="cgpg"><span class="lbl">Bienes con código NUEVO para cargar en SIGES</span><div>${!pend && A.n ? `<b>✔ Los ${fmtN(A.n)} bienes ya están cargados en SIGES</b>` : `<b>${fmtN(A.ok)} de ${fmtN(pend)}</b> listos para subir`} · ${fmtN(A.err)} con error${A.sin ? ` (${fmtN(A.sin)} sin datos de compra)` : ''}${A.carg ? ` · ${fmtN(A.carg)} ya cargados` : ''}</div>
       <div class="cgbar"><i style="width:${w(A.ok)};background:var(--ok)"></i><i style="width:${w(A.err - A.sin)};background:var(--ac)"></i><i style="width:${w(A.sin)};background:var(--bad)"></i></div></div>
     <div class="row" style="gap:8px"><span class="chip ${pl ? 'ok' : 'bad'}" title="${pl ? esc(pl.name + ' · ' + dt(pl.t)) : 'Falta subir la plantilla'}">${pl ? '✔ Plantilla SIGES' : '✕ Falta la plantilla'}</span><button class="btn sm" type="button" data-act="cgAjustes">⚙ Ajustes</button></div></div>
-    <div class="tabs"><button type="button" data-act="cgTab" data-v="lotes" class="${UI.cargo.tab === 'lotes' ? 'on' : ''}">1 · Llenar por lote</button><button type="button" data-act="cgTab" data-v="rev" class="${UI.cargo.tab === 'rev' ? 'on' : ''}">2 · Revisar y descargar${A.err ? ` <span class="chip bad" style="margin-left:4px">${fmtN(A.err)}</span>` : ''}</button></div>`;
+    <div class="tabs"><button type="button" data-act="cgTab" data-v="lotes" class="${UI.cargo.tab === 'lotes' ? 'on' : ''}">1 · Llenar por lote</button><button type="button" data-act="cgTab" data-v="fam" class="${UI.cargo.tab === 'fam' ? 'on' : ''}">2 · Valores por familia</button><button type="button" data-act="cgTab" data-v="rev" class="${UI.cargo.tab === 'rev' ? 'on' : ''}">3 · Revisar y descargar${A.err ? ` <span class="chip bad" style="margin-left:4px">${fmtN(A.err)}</span>` : ''}</button></div>`;
 }
 MODS.cargo = {
   html() {
     if (!X.hasBase) return '<div class="card"><p>Primero importe los datos base en Configuración.</p></div>';
     const A = cgAll(); this.A = A;
-    return cgHead(A) + (UI.cargo.tab === 'rev' ? this.rev(A) : this.lotes(A));
+    return cgHead(A) + (UI.cargo.tab === 'rev' ? this.rev(A) : UI.cargo.tab === 'fam' ? this.familias(A) : this.lotes(A));
   },
   lotes(A) {
     const u = UI.cargo, L = cgFiltra(A), cnt = f => f === 'todos' ? A.lotes.length : A.lotes.filter(x => f === 'err' ? x.st === 'err' || x.st === 'sin' : x.st === f).length;
@@ -238,6 +295,30 @@ MODS.cargo = {
       <p class="hint" style="margin:8px 2px 0">Cada lote es un registro del conteo (mismo bien, ubicación y captura). Llene una vez los datos de compra; con ▾ ve cada bien para su serie, marca o a quién se asigna. Se guarda solo.</p></div>
       <div id="cgList">${L.slice(0, u.lim).map(cgLoteHtml).join('') || '<div class="card hint">No hay lotes con ese filtro.</div>'}</div>
       ${L.length > u.lim ? `<div class="row" style="justify-content:center;margin:10px"><button class="btn" type="button" data-act="cgMore">Ver ${Math.min(40, L.length - u.lim)} más (${L.length - u.lim} restantes)</button></div>` : ''}`;
+  },
+  familias(A) {
+    const u = UI.cargo, q = norm(u.famQ), G = new Map(), { H } = cgRefHist(), tope = cgTope();
+    A.lotes.filter(L => L.st !== 'carg').forEach(L => { const g = G.get(L.blk) || { blk: L.blk, name: L.catName, n: 0, lotes: [], sinValor: 0 }; g.n += L.items.length; g.lotes.push(L); if (!(Number((cgD().lote[L.key] || {}).valor) > 0)) g.sinValor += L.items.length; G.set(L.blk, g); });
+    let rows = [...G.values()].sort((a, b) => b.n - a.n || a.blk.localeCompare(b.blk));
+    const nSin = rows.filter(g => g.sinValor).length, nHist = rows.filter(g => !(H[g.blk] && (H[g.blk].n || (H[g.blk].late && !H[g.blk].simb)))).length;
+    rows = rows.filter(g => (u.famF === 'todas' || (u.famF === 'sinvalor' ? g.sinValor : !(H[g.blk] && (H[g.blk].n || (H[g.blk].late && !H[g.blk].simb)))))
+      && (!q || norm(g.blk + ' ' + g.name).includes(q)));
+    const chip = (k, t, n) => `<button type="button" class="chip ${u.famF === k ? 'in' : ''}" style="border:0;cursor:pointer;padding:5px 11px" data-act="cgFamF" data-v="${k}">${t} ${fmtN(n)}</button>`;
+    const body = rows.map(g => { const h = H[g.blk], st = u.fam[g.blk] || {}, L0 = g.lotes[0], op = cgRefOpts(L0).opts, sug = op.find(o => o.src === 'car') || op.find(o => o.src === 'sig') || op.find(o => o.src === 'sim') || op.find(o => o.src === 'rub');
+      const vtxt = h && h.n ? `<b>${cgMoney(h.min)}${h.max !== h.min ? ' – ' + cgMoney(h.max) : ''}</b>` : h && h.late ? `<span class="w">${h.simb ? 'simbólico ' : ''}${cgMoney(h.lmed)} (${esc(h.lyrs)})</span>` : '<span class="w">sin historial</span>';
+      const par = op.filter(o => o.src === 'sim').map(o => `${esc(o.b)} · ${cgMoney(o.valor)}`).join('<br>') || (op.find(o => o.src === 'rub') ? 'rubro · ' + cgMoney(op.find(o => o.src === 'rub').valor) : '—');
+      const k = esc(g.blk);
+      return `<tr><td class="code">${k}</td><td style="min-width:150px"><b>${esc(g.name)}</b><div class="hint">${fmtN(g.lotes.length)} lote${g.lotes.length > 1 ? 's' : ''}${g.sinValor ? ` · ${fmtN(g.sinValor)} sin valor` : ' · con valor'}</div></td><td class="n"><b>${fmtN(g.n)}</b></td>
+        <td style="min-width:120px">${h && h.n ? `<b>${fmtN(h.n)}</b> · ${vtxt}${h.fecha ? `<div class="hint">${esc(cgDMY(h.fecha))}</div>` : ''}` : vtxt}${h && h.late && h.n ? `<div class="hint">+${fmtN(h.late)} posteriores</div>` : h && h.late ? `<div class="hint">${fmtN(h.late)} en SIGES</div>` : ''}</td><td class="hint" style="font-size:11.5px;min-width:90px">${par}</td>
+        <td><input type="number" min="0" step="0.01" class="cgfi" value="${st.valor ?? ''}" placeholder="${sug && sug.valor != null ? Math.round(sug.valor * 100) / 100 : '0.00'}" data-in="cgFv" data-b="${k}" data-f="valor"></td>
+        <td><input type="date" class="cgfi" value="${esc(st.fecha || '')}" placeholder="${esc(tope)}" data-in="cgFv" data-b="${k}" data-f="fecha"></td>
+        <td style="min-width:140px">${cgSel(cgList('formas'), st.forma, `class="cgfi" data-ch="cgFv" data-b="${k}" data-f="forma"`, 'Forma…')}<div style="height:4px"></div>${cgSel(cgList('fuentes'), st.fuente, `class="cgfi" data-ch="cgFv" data-b="${k}" data-f="fuente"`, 'Fuente…')}</td>
+        <td style="white-space:nowrap">${sug ? `<button type="button" class="btn sm" data-act="cgFamRef" data-b="${k}" title="Llenar con la referencia">↳ Ref.</button> ` : ''}<button type="button" class="btn sm pri" data-act="cgFamAp" data-b="${k}">Aplicar a ${fmtN(g.n)}</button></td></tr>`; }).join('');
+    return `<div class="card" style="padding:12px 14px"><div class="row" style="gap:8px;flex-wrap:wrap"><b>Valores por familia</b><span class="hint">Escriba el valor y la fecha una sola vez y se aplican a todos los lotes de la familia. Tope de fecha: <b>${esc(cgDMY(tope))}</b> (cámbielo en ⚙ Ajustes).</span><span style="flex:1"></span>
+      ${chip('todas', 'Todas', G.size)}${chip('sinvalor', 'Sin valor', nSin)}${chip('sinhist', 'Sin historial en SIGES', nHist)}<input type="search" placeholder="🔎 Familia…" value="${esc(u.famQ)}" data-in="cgFq" style="width:170px">
+      <label class="row hint" style="gap:6px"><input type="checkbox" data-ch="cgFvac"${u.famVac ? ' checked' : ''}> Solo donde esté vacío</label></div></div>
+      <div class="card" style="padding:0"><div class="tw"><table class="t cgft"><thead><tr><th>Fam.</th><th>Bien</th><th class="n">Nuevos</th><th>En SIGES (valor)</th><th>Parecida</th><th>Valor c/u</th><th>Fecha</th><th>Forma / Fuente</th><th></th></tr></thead><tbody>${body || '<tr><td colspan="9" class="hint" style="padding:14px">Nada con ese filtro.</td></tr>'}</tbody></table></div></div>
+      <p class="hint" style="margin:8px 4px">“Valor en SIGES” es el valor histórico registrado (con fecha ${esc(tope.slice(0, 4))} o anterior), no un precio de mercado. Los bienes con fecha posterior al tope y valor $1 se consideran simbólicos y no se usan.</p>`;
   },
   rev(A) {
     const grp = (map, kind) => Object.keys(map).map(c => {
@@ -289,6 +370,9 @@ INP.cgB = el => { cgSetB(el.dataset.k, el.dataset.f, el.value.trim()); const lk 
 INP.cgQ = debounce(el => { UI.cargo.q = el.value; UI.cargo.lim = 40; const A = MODS.cargo.A || cgAll(); $('#cgList').innerHTML = cgFiltra(A).slice(0, UI.cargo.lim).map(cgLoteHtml).join('') || '<div class="card hint">No hay lotes con ese filtro.</div>'; }, 250);
 INP.cgSelL = el => { const s = UI.cargo.sel; if (el.checked) s.add(el.dataset.k); else s.delete(el.dataset.k); cgBulkRefresh(); };
 INP.cgBk = el => { const b = UI.cargo.bulk, f = el.dataset.f; let v = el.value; if (f === 'valor') v = v === '' ? '' : Math.round(Number(v) * 100) / 100; else v = String(v).trim(); if (v === '' || v == null) delete b[f]; else b[f] = v; if (f === 'fuente') { if (v !== 'PROYECTOS VIGENTES') delete b.proy; cgBulkRefresh(); } };
+INP.cgFv = el => { const b = el.dataset.b, st = UI.cargo.fam[b] = Object.assign({}, UI.cargo.fam[b]), f = el.dataset.f; if (el.value === '') delete st[f]; else st[f] = f === 'valor' ? Math.round(Number(el.value) * 100) / 100 : el.value; };
+INP.cgFq = debounce(el => { UI.cargo.famQ = el.value; const pos = el.selectionStart; render(); const n = $('[data-in="cgFq"]'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch (e) {} } }, 250);
+INP.cgFvac = el => { UI.cargo.famVac = el.checked; };
 INP.cgVac = el => { UI.cargo.soloVac = el.checked; };
 function cgBulkRefresh() { const old = $('.cgbulk'), html = cgBulk(); if (old) { if (html) { const t = document.createElement('div'); t.innerHTML = html; old.replaceWith(t.firstElementChild); } else old.remove(); } else if (html) render(); else render(); }
 INP.cgIncl = el => { UI.cargo.inclCarg = el.checked; render(); };
@@ -305,6 +389,34 @@ INP.cgPl = async el => {
   } catch (e) { setSync('err', 'Plantilla no guardada'); toast(errMsg(e), true); }
 };
 Object.assign(ACT, {
+  cgFamF: b => { UI.cargo.famF = b.dataset.v; render(); },
+  cgUsar: b => {
+    const L = (MODS.cargo.A || cgAll()).lotes.find(x => x.key === b.dataset.k); if (!L) return;
+    const o = cgRefOpts(L).opts.find(x => x.id === b.dataset.w); if (!o) return;
+    if (o.valor != null) cgSetL(L.key, 'valor', Math.round(o.valor * 100) / 100);
+    if (o.fecha) cgSetL(L.key, 'fecha', o.fecha);
+    if (o.forma) cgSetL(L.key, 'forma', o.forma);
+    if (o.fuente) { cgSetL(L.key, 'fuente', o.fuente); if (o.fuente !== 'PROYECTOS VIGENTES') cgSetL(L.key, 'proy', ''); }
+    cgSoon(L.key); toast('Referencia aplicada al lote');
+  },
+  cgFamRef: b => {
+    const g = (MODS.cargo.A || cgAll()).lotes.find(x => x.blk === b.dataset.b && x.st !== 'carg'); if (!g) return;
+    const op = cgRefOpts(g).opts, o = op.find(x => x.src === 'car') || op.find(x => x.src === 'sig') || op.find(x => x.src === 'sim') || op.find(x => x.src === 'rub'); if (!o) return toast('Sin referencia para esta familia', true);
+    const st = UI.cargo.fam[b.dataset.b] = Object.assign({}, UI.cargo.fam[b.dataset.b]);
+    if (o.valor != null) st.valor = Math.round(o.valor * 100) / 100; if (o.fecha) st.fecha = o.fecha; if (o.forma) st.forma = o.forma; if (o.fuente) st.fuente = o.fuente; render();
+  },
+  cgFamAp: b => {
+    const A = MODS.cargo.A || cgAll(), st = UI.cargo.fam[b.dataset.b] || {}, ls = A.lotes.filter(x => x.blk === b.dataset.b && x.st !== 'carg');
+    const vals = { valor: st.valor, fecha: st.fecha, forma: st.forma, fuente: st.fuente }, hay = Object.keys(vals).filter(f => vals[f] !== undefined && vals[f] !== '' && vals[f] !== null);
+    if (!hay.length) return toast('Escriba un valor, fecha, forma o fuente (o use ↳ Ref.).', true);
+    if (vals.valor !== undefined && vals.valor !== '' && !(Number(vals.valor) > 0)) return toast('El valor debe ser mayor que cero.', true);
+    let n = 0;
+    ls.forEach(L => { const d = cgD().lote[L.key] || {}; let ch = false;
+      hay.forEach(f => { if (UI.cargo.famVac && d[f] != null && d[f] !== '') return; cgSetL(L.key, f, f === 'valor' ? Math.round(Number(vals[f]) * 100) / 100 : vals[f]); ch = true; });
+      if (ch && vals.fuente && vals.fuente !== 'PROYECTOS VIGENTES') cgSetL(L.key, 'proy', ''); if (ch) n++; });
+    toast(n ? `Aplicado a ${fmtN(n)} lote${n > 1 ? 's' : ''}` + (vals.fecha && vals.fecha > cgTope() ? ' · ⚠ la fecha pasa del tope' : '') : 'Ya estaban llenos esos lotes.');
+    render();
+  },
   cgRub: b => { UI.cargo.rub = b.dataset.v; UI.cargo.blk = ''; UI.cargo.lim = 40; render(); },
   cgBlk: b => { UI.cargo.blk = UI.cargo.blk === b.dataset.v ? '' : b.dataset.v; UI.cargo.lim = 40; render(); },
   cgSelAll: () => { const A = MODS.cargo.A || cgAll(), ls = cgFiltra(A).filter(x => x.st !== 'carg'), s = UI.cargo.sel, all = ls.every(x => s.has(x.key)); ls.forEach(x => all ? s.delete(x.key) : s.add(x.key)); render(); },
@@ -357,6 +469,7 @@ function cgAjustes() {
   modal(`<h2>Ajustes del cargo masivo</h2>
     <div class="cgaj"><label>“Asignado a” (columna K)<select data-ch="cgCfg" data-f="asig"><option value="ubic"${c.asig !== 'dui' ? ' selected' : ''}>Nombre de la ubicación (como en su inventario actual de SIGES)</option><option value="dui"${c.asig === 'dui' ? ' selected' : ''}>DUI del responsable de la ubicación</option></select></label>
     <label>Bienes contados como REGULAR se envían como<select data-ch="cgCfg" data-f="regular">${['REGULAR', 'BUENO', 'MALO'].map(v => `<option${(c.regular || 'REGULAR') === v ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+    <label>Fecha tope de adquisición de los códigos nuevos<input type="date" data-ch="cgCfg" data-f="tope" value="${esc(c.tope || '')}" placeholder="2018-12-31"><small class="hint">Vacío = ${esc(cgDMY('2018-12-31'))}. Una fecha posterior solo genera un aviso.</small></label>
     <label>¿Valor estimado? por defecto<select data-ch="cgCfg" data-f="est"><option value="">Sin valor por defecto (elegir en cada lote)</option>${['SI', 'NO'].map(v => `<option${c.est === v ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>
     <h3 style="margin:14px 0 6px">Categoría SIGES por bloque</h3><p class="hint">Solo los bloques que tienen bienes nuevos. Confírmelas con el contador: deben coincidir con el tipo de bien en SIGES.</p>
     <div class="tw" style="max-height:45vh"><table class="t"><thead><tr><th>Bloque</th><th>Bien</th><th>Categoría</th></tr></thead><tbody>${blks.map(b => `<tr><td class="code">${esc(b)}</td><td>${esc(name(b))}</td><td>${cgSel(cgList('cats'), cgCat(b), `data-ch="cgCat" data-b="${esc(b)}"`)}</td></tr>`).join('')}</tbody></table></div>
