@@ -1,7 +1,7 @@
 /* ===================== CONFIGURACIÓN ===================== */
 const CFG_TABS = { importar: 'Importar del Excel v10', general: 'General', reglas: 'Reglas de códigos', extracod: 'Códigos después del corte', familia: 'Familia y numerar primero', eq: 'Equivalencias', textos: 'Textos del acta', sistema: 'Sistema' };
 let SYS = null;
-let IMP = null, EQED = null, RCED = null, NPED = null, EXF = { code: '', ubic: '', fecha: '', valor: '', serie: '', obs: '' }, EXI = -1;
+let IMP = null, EQED = null, RCED = null, NPED = null, EXF = { code: '', ubic: '', fecha: '', valor: '', serie: '', obs: '' }, EXI = -1, EXM = { txt: '', rows: [], errs: [], locs: [], open: false };
 MODS.config = {
   html() {
     const k = UI.cfg, ro = !isAdmin();
@@ -89,7 +89,17 @@ MODS.config = {
         <div class="field" style="align-self:end">${EXI >= 0 ? '<div class="row" style="gap:8px;flex-wrap:nowrap"><button class="btn" data-act="exCancel" type="button">Cancelar</button><button class="btn pri" data-act="exAdd" type="button" style="flex:1">✔ Guardar cambios</button></div>' : '<button class="btn pri" data-act="exAdd" type="button">+ Agregar código</button>'}</div></div>`}
       ${L.length ? `<div class="tw"><table class="t"><thead><tr><th>Código</th><th>Bien</th><th>Ubicación donde está</th><th>Adquisición</th><th class="n">Valor</th><th>Qué pasa en el conteo</th><th></th></tr></thead><tbody>
         ${L.map((x, i) => { const e = extraEstado(x); return `<tr><td class="code">${esc(x.code)}</td><td>${esc(R.catDesc(x.code.slice(6, 10)) || x.code.slice(6, 10))}${x.serie ? `<div class="hint">S/N ${esc(x.serie)}</div>` : ''}${x.obs ? `<div class="hint">${esc(x.obs)}</div>` : ''}</td><td>${esc(x.ubic)}</td><td>${x.fecha ? esc(dmy(x.fecha)) : '<span class="hint">—</span>'}</td><td class="n">${x.valor ? money(x.valor) : ''}</td><td>${e}</td>
-          <td style="white-space:nowrap">${ro ? '' : `<button class="btn sm ghost" data-act="exEdit" data-i="${i}" type="button" title="Editar">✏</button><button class="btn sm ghost" data-act="exDel" data-i="${i}" type="button" title="Quitar de la lista">🗑</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="hint">Todavía no hay códigos agregados.</div>'}</div>`;
+          <td style="white-space:nowrap">${ro ? '' : `<button class="btn sm ghost" data-act="exEdit" data-i="${i}" type="button" title="Editar">✏</button><button class="btn sm ghost" data-act="exDel" data-i="${i}" type="button" title="Quitar de la lista">🗑</button>`}</td></tr>`; }).join('')}</tbody></table></div>` : '<div class="hint">Todavía no hay códigos agregados.</div>'}</div>${ro ? '' : this.extraImp()}`;
+  },
+  extraImp() {
+    const m = EXM, ok = m.rows.length, nuevos = m.rows.filter(x => !x.upd).length;
+    return `<div class="card cfgsec"><h2>Importar varios códigos de SIGES <span class="meta">pegar o subir un archivo</span></h2>
+      <p class="hint" style="margin:0">Una línea por código: <span class="mono">código ; ubicación ; fecha (AAAA-MM-DD) ; valor ; serie ; observación</span> (separado por <b>;</b>, coma o tabulador; la primera línea puede ser el encabezado). Sirve para pasar de una vez los bienes nuevos que ya se cargaron en SIGES. Si una ubicación no existe, se crea. Los códigos que ya estén en la lista se actualizan.</p>
+      <textarea id="exMasTxt" rows="6" class="mono" data-in="exMasTxt" placeholder="11674-1170-0001;PRIMERA INFANCIA;2026-08-28;160.52;;">${esc(m.txt)}</textarea>
+      <div class="row"><input type="file" accept=".csv,.txt,text/csv,text/plain" data-ch="exMasFile"><button class="btn" data-act="exMasRev" type="button">Revisar</button></div>
+      ${m.errs.length ? `<div class="banner bad">${m.errs.length} problema(s): ${esc(m.errs.slice(0, 8).join(' · '))}${m.errs.length > 8 ? ' …' : ''}. Corríjalos y vuelva a tocar Revisar: no se importa nada mientras haya problemas.</div>` : ''}
+      ${ok && !m.errs.length ? `<div class="banner ok"><b>${ok}</b> código(s) listos: ${nuevos} nuevo(s) y ${ok - nuevos} que se actualizan.${m.locs.length ? ` Se creará(n) la(s) ubicación(es): <b>${esc(m.locs.join(', '))}</b>.` : ''}</div>
+        <div class="row"><button class="btn pri" data-act="exMasGo" type="button">Importar ${ok} código(s)</button></div>` : ''}</div>`;
   },
   familia() {
     if (!RCED) RCED = (BASE.rc || []).map(p => [p[0], p[1], '']);
@@ -293,6 +303,49 @@ ACT.exAdd = async b => {
     if (ed) L[EXI] = it; else L.push(it);
     await extraGuardar(L, ed ? c + ' actualizado' : c + ' agregado: se conserva si se cuenta con su etiqueta en ' + EXF.ubic);
     EXF = { code: '', ubic: '', fecha: '', valor: '', serie: '', obs: '' }; EXI = -1; render();
+  } catch (e) { toast(errMsg(e), true); b.disabled = false; }
+};
+/* importar varios */
+function extraMasParse(txt) {
+  const cfg = BASE.cfg || {}, insts = [String(cfg.inst || '11674')].concat(cfg.otrasInst || []);
+  const lines = String(txt || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const sep = lines.some(l => l.includes('\t')) ? '\t' : lines.some(l => l.includes(';')) ? ';' : ',';
+  const have = {}; (BASE.inv || []).forEach(o => { have[o.code.toUpperCase()] = 1; });
+  const ext = {}; (BASE.extra || []).forEach(o => { ext[o.code] = 1; });
+  const locs = {}; D.locs.forEach(l => { locs[norm(l.n)] = l.n; });
+  const rows = [], errs = [], seen = {}, nl = {};
+  lines.forEach((ln, i) => {
+    const c = ln.split(sep).map(x => x.trim().replace(/^"|"$/g, '')), code = (c[0] || '').toUpperCase().replace(/\s+/g, '');
+    if (i === 0 && !/^\d/.test(code)) return;
+    const n = 'Línea ' + (i + 1) + (code ? ' (' + code + ')' : '');
+    if (!/^\d{5}-\d{4}-\d{4}$/.test(code)) { errs.push(n + ': el código debe ser como 11674-1103-0016'); return; }
+    if (!insts.includes(code.slice(0, 5))) errs.push(n + ': la institución no está en Configuración › General');
+    if (!R.catDesc(code.slice(6, 10))) errs.push(n + ': el bloque ' + code.slice(6, 10) + ' no está en el catálogo');
+    if (have[code]) errs.push(n + ': ya está en el inventario anterior');
+    if (seen[code]) errs.push(n + ': repetido'); seen[code] = 1;
+    const ub = (c[1] || '').replace(/\s+/g, ' ').trim().toUpperCase(); if (!ub) errs.push(n + ': falta la ubicación');
+    const f = (c[2] || '').trim(); if (f && !/^\d{4}-\d\d-\d\d$/.test(f)) errs.push(n + ': fecha no válida (use AAAA-MM-DD)');
+    const vs = (c[3] || '').trim().replace(/^\$/, ''), v = vs === '' ? '' : Number(vs); if (v !== '' && (!isFinite(v) || v < 0)) errs.push(n + ': valor no válido');
+    if (ub && !locs[norm(ub)] && !nl[ub]) nl[ub] = 1;
+    rows.push({ code, ubic: locs[norm(ub)] || ub, fecha: f, valor: v, serie: (c[4] || '').trim(), obs: (c[5] || '').trim(), upd: !!ext[code] });
+  });
+  if (!rows.length && !errs.length) errs.push('no hay líneas con códigos');
+  return { rows, errs, locs: Object.keys(nl) };
+}
+INP.exMasTxt = el => { EXM.txt = el.value; };
+INP.exMasFile = el => { const f = el.files && el.files[0]; if (!f) return; const r = new FileReader();
+  r.onload = () => { EXM.txt = String(r.result || '').replace(/^\uFEFF/, ''); Object.assign(EXM, extraMasParse(EXM.txt)); render(); }; r.readAsText(f); };
+ACT.exMasRev = () => { const t = $('#exMasTxt'); if (t) EXM.txt = t.value; Object.assign(EXM, extraMasParse(EXM.txt)); render(); };
+ACT.exMasGo = async b => {
+  if (EXM.errs.length || !EXM.rows.length) return;
+  b.disabled = true;
+  try {
+    for (const n of EXM.locs) { const r = await api('api_g_locSave', { n, a: true, nota: 'Agregada al importar códigos de SIGES' }); D.locs = r.locs; }
+    const byCode = {}; EXM.rows.forEach(x => { byCode[x.code] = x; });
+    const L = (BASE.extra || []).map(x => byCode[x.code] || x).concat(EXM.rows.filter(x => !(BASE.extra || []).some(y => y.code === x.code)));
+    const n = EXM.rows.length;
+    await extraGuardar(L, n + ' código(s) importado(s)' + (EXM.locs.length ? ' · ubicación nueva: ' + EXM.locs.join(', ') : ''));
+    EXM = { txt: '', rows: [], errs: [], locs: [], open: false }; render();
   } catch (e) { toast(errMsg(e), true); b.disabled = false; }
 };
 ACT.exEdit = b => { const x = (BASE.extra || [])[+b.dataset.i]; if (!x) return; EXI = +b.dataset.i;
