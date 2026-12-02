@@ -5,7 +5,7 @@
  * "Sin código": bienes contados en MALO que necesitan un código para poder darse de baja por descargo.
  */
 TITLES.confirmar = ['Confirmar códigos', 'Cada código de SIGES por familia: qué se conserva, qué va a descargo y qué se elimina con carta'];
-UI.conf = UI.conf || { tab: 'sob', fam: '', q: '', sel: {}, lim: 150, solo: 'todos' };
+UI.conf = UI.conf || { tab: 'sob', rub: '', fam: '', q: '', sel: {}, lim: 150, solo: 'todos' };
 const CF_TABS = [['asig', 'Asignados', 'as'], ['sob', 'Sobrantes', 'de'], ['res', 'Reservados', 'de'], ['etiqueta', 'Etiqueta cambiada', 'el'], ['mal', 'Mal identificados', 'ca'], ['sin', 'Sin código · por descargar', 'ca']];
 const CF_DEC = [['conservar', 'Conservar', 'co'], ['reasignar', 'Reasignar', 'as'], ['descargo', 'Descargo', 'de'], ['eliminar', 'Eliminar', 'el']];
 const CF_PROP = { cons: 'conservar', asig: 'reasignar', etiqueta: 'eliminar', mal: 'descargo', res: 'descargo', sob: 'descargo' };
@@ -30,15 +30,15 @@ function cfVisible() {
   const s = UI.conf, q = norm(s.q), A = cfData().items.filter(it => it.tab === s.tab);
   const f = it => (!q || [it.o.code, it.o.desc, it.o.marca, it.o.modelo, it.o.serie, it.o.asig].some(v => norm(v).includes(q)))
     && (s.solo === 'todos' || (s.solo === 'pend' ? !cfConf(it) : cfConf(it)));
-  return { all: A, list: A.filter(it => (!s.fam || it.o.blk === s.fam) && f(it)), fam: f };
+  return { all: A, list: A.filter(it => (!s.rub || it.o.blk.slice(0, 2) === s.rub) && (!s.fam || it.o.blk === s.fam) && f(it)), fam: f };
 }
-/** Redibuja sin mover la lista de familias de la izquierda ni la pantalla. */
+/** Redibuja sin mover la pantalla. */
 function cfRender() {
-  const f = $('.cffam'), st = f ? f.scrollTop : 0, y = scrollY;
+  const y = scrollY;
   render();
-  const g = $('.cffam'); if (g) g.scrollTop = st;
   scrollTo(0, y);
 }
+const cfMoney = v => v >= 1000 ? '$' + (v / 1000).toFixed(1) + 'k' : money(v);
 const cfSeg = it => { const e = cfEff(it); return '<span class="cfseg">' + CF_DEC.map(([d, t, k]) => `<button type="button" class="${e === d ? 'on ' + k : ''}" data-act="cfD" data-k="${esc(it.o.code)}" data-d="${d}" title="${d === 'eliminar' ? 'Eliminar el código con carta al ministerio' : t}">${t}</button>`).join('') + '</span>'; };
 
 MODS.confirmar = {
@@ -51,32 +51,41 @@ MODS.confirmar = {
     const sC = sum('conservar'), sA = sum('reasignar'), sD = sum('descargo'), sE = sum('eliminar');
     const asignados = sin.filter(x => (cfDecs()[x.key] || {}).n).length;
     const tabs = `<div class="gtabs">${CF_TABS.map(([k, n, c]) => `<button type="button" class="gt${s.tab === k ? ' on' : ''}" data-act="cfTab" data-t="${k}">${n} <small>${fmtN(cnt(k))}</small></button>`).join('')}</div>`;
-    const panel = `<div class="cfsum">
-      <div class="cfbox"><span class="chip bad">Descargo</span> <b>${fmtN(sD.n)}</b><br><span class="hint">${money(sD.v)} · acta de descargo</span><br><button class="btn sm" type="button" data-act="cfCsv" data-d="descargo">⬇ Lista (CSV)</button></div>
-      <div class="cfbox"><span class="chip bad" style="background:#fde2e2">Eliminar con carta</span> <b>${fmtN(sE.n)}</b><br><span class="hint">${money(sE.v)} · carta + anexo de códigos</span><br><button class="btn sm" type="button" data-act="cfCsv" data-d="eliminar">⬇ Anexo de la carta (CSV)</button></div>
-      <div class="cfbox"><span class="chip ok">Conservar</span> <b>${fmtN(sC.n)}</b> · <span class="chip in">Reasignar</span> <b>${fmtN(sA.n)}</b></div>
-      <div class="cfbox" style="border-style:dashed"><span class="chip new">Sin código · para descargo</span> <b>${fmtN(asignados)} / ${fmtN(sin.length)}</b><br><span class="hint">Bienes en MALO que necesitan un código para darse de baja.</span></div>
-      </div>`;
+    const strip = `<div class="card cfstrip">
+      <div class="cfpg"><span class="lbl">Avance · <b>${fmtN(conf)} / ${fmtN(items.length)}</b> (${pct}%)</span><div class="cfbar" style="height:8px"><i style="width:${pct}%"></i></div></div>
+      <div class="cfchips">
+        <span><span class="chip bad">Descargo</span> <b>${fmtN(sD.n)}</b> <span class="hint">${cfMoney(sD.v)}</span> <button class="btn sm" type="button" data-act="cfCsv" data-d="descargo" title="Lista de descargo (CSV) · ${money(sD.v)}">⬇</button></span>
+        <span><span class="chip bad" style="background:#fde2e2;color:#8a1f1f">Eliminar con carta</span> <b>${fmtN(sE.n)}</b> <span class="hint">${cfMoney(sE.v)}</span> <button class="btn sm" type="button" data-act="cfCsv" data-d="eliminar" title="Anexo de la carta (CSV) · ${money(sE.v)}">⬇</button></span>
+        <span><span class="chip ok">Conservar</span> <b>${fmtN(sC.n)}</b></span><span><span class="chip in">Reasignar</span> <b>${fmtN(sA.n)}</b></span>
+        <span title="Bienes en MALO que necesitan un código para darse de baja"><span class="chip new">Sin código</span> <b>${fmtN(asignados)} / ${fmtN(sin.length)}</b></span></div></div>`;
     return `<style>
       .cfseg{display:inline-flex;border:1px solid var(--ln);border-radius:8px;overflow:hidden;white-space:nowrap}.cfseg button{border:0;border-left:1px solid var(--ln);background:transparent;color:var(--mut,#667);padding:5px 7px;font:600 11px inherit;cursor:pointer}.cfseg button:first-child{border-left:0}
       .cfseg button.on.co{background:#d9f2e4;color:#1b7a4a}.cfseg button.on.as{background:#dce9ff;color:#2457b5}.cfseg button.on.de{background:#ffe9cf;color:#a85a00}.cfseg button.on.el{background:#fde2e2;color:#b02a2a}
       body.dark .cfseg button.on.co{background:#1d4a35;color:#6fe0a8}body.dark .cfseg button.on.as{background:#1f3a66;color:#8bb8ff}body.dark .cfseg button.on.de{background:#5a3b12;color:#f5b25f}body.dark .cfseg button.on.el{background:#5a2020;color:#ff9b9b}
-      .cfwrap{display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;align-items:start}.cfwrap>*{min-width:0}@media(max-width:1000px){.cfwrap{grid-template-columns:1fr}}.cfsum{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}.cfsum .cfbox{flex:1;min-width:210px;margin:0}
-      .cffam{max-height:70vh;overflow:auto;padding:0}.cffam button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--ln);background:transparent;color:inherit;padding:7px 10px;cursor:pointer;font:inherit}.cffam button.on{background:var(--soft,rgba(240,160,75,.15));border-left:3px solid #E08A2E}
+      .cfstrip{display:flex;gap:22px;align-items:center;flex-wrap:wrap;padding:12px 16px}.cfpg{width:250px;flex:none}.cfchips{flex:1;display:flex;gap:16px;flex-wrap:wrap;align-items:center}.cfchips>span{white-space:nowrap}.cfchips .btn{padding:1px 7px;margin-left:2px}
+      .cfgrp{padding:10px 14px;gap:8px}.cfgrp .gtabs{gap:6px}.cfgrp .gt{padding:3px 10px;font-size:12px;border-radius:8px}.cfgrp .lpills{gap:7px}.cfgrp .lpills .lpill{min-width:130px;padding:5px 10px 6px}
+      .lpill .cfbar{align-self:stretch;width:100%;margin-top:5px;height:5px}.lpill.on .cfbar{background:rgba(255,255,255,.25)}.cfgl{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mu);font-weight:700;margin:2px 0 -4px}
       .cfbar{height:6px;background:var(--ln);border-radius:4px;overflow:hidden;margin-top:4px}.cfbar i{display:block;height:100%;background:#2E7D32}.cfbox{border:1px solid var(--ln);border-radius:10px;padding:10px;margin:8px 0}
       .cfcb{width:18px;height:18px;border:1.5px solid var(--mut,#889);border-radius:4px;background:transparent;padding:0;cursor:pointer;color:#fff;font-size:12px;line-height:14px}.cfcb.on{background:#E08A2E;border-color:#E08A2E}.cfok{border:0;background:transparent;cursor:pointer;font-size:15px}
     </style>
-    <div class="card"><div class="row" style="align-items:center"><div style="flex:1"><span class="lbl">Avance de la confirmación</span><div class="cfbar" style="height:10px"><i style="width:${pct}%"></i></div></div><b>${fmtN(conf)} / ${fmtN(items.length)}</b></div></div>
-    ${panel}${tabs}
-    <div class="cfwrap"><div class="card cffam">${this.fams(V)}</div><div>${s.tab === 'sin' ? this.sinHtml() : this.listHtml(V)}</div></div>`;
+    ${strip}${tabs}
+    ${s.tab === 'sin' ? this.sinHtml() : `<div class="card cgrp cfgrp">${this.grupos(V)}</div>${this.listHtml(V)}`}`;
   },
-  fams(V) {
-    const s = UI.conf, g = new Map();
-    if (s.tab === 'sin') { cfData().sin.forEach(x => { const b = norm(x.c.C); const a = g.get(b) || { n: 0, c: 0, d: x.c.C }; a.n++; if ((cfDecs()[x.key] || {}).n) a.c++; g.set(b, a); }); return '<div style="padding:10px" class="hint">Bienes contados en MALO que no tienen código en SIGES. Asigne uno a cada uno (a la derecha) para poder darlos de baja.</div>'; }
-    V.all.forEach(it => { const a = g.get(it.o.blk) || { n: 0, c: 0, d: it.o.desc }; a.n++; if (cfConf(it)) a.c++; g.set(it.o.blk, a); });
-    const rows = [...g.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-    return `<button type="button" class="${s.fam === '' ? 'on' : ''}" data-act="cfFam" data-b=""><b>Todas las familias</b> <small>${fmtN(V.all.length)}</small></button>`
-      + rows.map(([b, a]) => `<button type="button" class="${s.fam === b ? 'on' : ''}" data-act="cfFam" data-b="${b}"><span class="mono hint">${b}</span> ${esc(a.d)} <small style="float:right">${a.c}/${a.n}</small><div class="cfbar"><i style="width:${Math.round(a.c / a.n * 100)}%"></i></div></button>`).join('');
+  /** Rubros (pestañas) y familias (botones con su avance), como las ubicaciones en Conteo. */
+  grupos(V) {
+    const s = UI.conf, R2 = new Map(), F = new Map();
+    V.all.forEach(it => { const r = it.o.blk.slice(0, 2), c = cfConf(it) ? 1 : 0;
+      const a = R2.get(r) || { n: 0, c: 0 }; a.n++; a.c += c; R2.set(r, a);
+      if (!s.rub || r === s.rub) { const f = F.get(it.o.blk) || { n: 0, c: 0, d: it.o.desc }; f.n++; f.c += c; F.set(it.o.blk, f); } });
+    const tot = { n: V.all.length, c: [...R2.values()].reduce((x, a) => x + a.c, 0) };
+    const tab = (k, n, a) => `<button type="button" class="gt${s.rub === k ? ' on' : ''}" data-act="cfRub" data-v="${k}">${esc(n)} <small>${fmtN(a.c)}/${fmtN(a.n)}</small>${a.n > a.c ? '' : ' <em style="color:var(--ok)">✔</em>'}</button>`;
+    const st = a => a.c >= a.n ? 'e-cerrada' : a.c ? 'e-proceso' : 'e-pendiente';
+    const pill = (k, t, a, on) => `<button type="button" class="lpill ${st(a)}${on ? ' on' : ''}" data-act="cfFam" data-b="${k}"><b>${t}</b><small>${fmtN(a.c)}/${fmtN(a.n)} confirmados</small><div class="cfbar"><i style="width:${a.n ? Math.round(a.c / a.n * 100) : 0}%"></i></div></button>`;
+    const fa = [...F.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    const all = fa.reduce((x, [, a]) => ({ n: x.n + a.n, c: x.c + a.c }), { n: 0, c: 0 });
+    return `<div class="cfgl">Rubro</div><div class="gtabs">${tab('', 'Todos', tot)}${[...R2.keys()].sort().map(r => tab(r, catRubro(r) || 'Rubro ' + r, R2.get(r))).join('')}</div>
+      ${s.rub ? '' : '<div class="hint">Elija un rubro para ver sus familias. Ahora ve <b>todas</b>.</div>'}
+      ${s.rub ? '<div class="cfgl">Familia</div>' : ''}<div class="lpills">${!s.rub ? '' : pill('', s.rub ? 'Todas las del rubro' : 'Todas las familias', all, s.fam === '')}${!s.rub ? '' : fa.map(([b, a]) => pill(b, `<span class="mono" style="opacity:.6;font-weight:500">${b}</span> ${esc(a.d)}`, a, s.fam === b)).join('')}</div>`;
   },
   listHtml(V) {
     const s = UI.conf, L = V.list, sel = s.sel, nsel = Object.keys(sel).length;
@@ -86,7 +95,7 @@ MODS.confirmar = {
       return `<tr><td><button type="button" class="cfcb${sel[o.code] ? ' on' : ''}" data-act="cfSel" data-k="${esc(o.code)}">${sel[o.code] ? '✓' : ''}</button></td><td class="code">${esc(o.code)}</td>
         <td>${esc(o.desc)}<br><span class="hint">${esc([o.marca, o.modelo, o.serie].filter(Boolean).join(' · ') || 's/marca · s/serie')}</span></td>
         <td class="n">${money(o.valor)}<br><span class="hint">${esc(String(o.fecha || '').slice(0, 4))}</span></td><td>${esc(o.asig || '—')}</td>
-        <td class="hint" style="max-width:200px;font-size:11.5px">${it.k === 'cons' || it.k === 'asig' ? 'Ahora en: <b>' + esc(o.T || '—') + '</b>' : esc(String(o.V || '').replace(/^Bloque \d+: /, '').replace(/^FAMILIA EQUIVOCADA: /, '').slice(0, 90))}</td>
+        <td class="hint" style="max-width:340px;font-size:11.5px">${it.k === 'cons' || it.k === 'asig' ? 'Ahora en: <b>' + esc(o.T || '—') + '</b>' : esc(String(o.V || '').replace(/^Bloque \d+: /, '').replace(/^FAMILIA EQUIVOCADA: /, '').slice(0, 90))}</td>
         <td>${cfSeg(it)}</td><td style="text-align:center"><button type="button" class="cfok" data-act="cfOk" data-k="${esc(o.code)}" title="${ok ? 'Confirmado' : 'Confirmar lo que propone el motor'}" style="color:${ok ? '#2E7D32' : '#999'}">${ok ? '✔' : '○'}</button></td></tr>`; }).join('');
     const bulk = `<div class="row" style="align-items:center;gap:8px"><span class="hint">Aplicar a ${nsel ? '<b>' + nsel + ' seleccionados</b>' : 'lo visible (' + fmtN(L.length) + ')'}:</span>${CF_DEC.map(([d, t]) => `<button class="btn sm" type="button" data-act="cfBulk" data-d="${d}">${t}</button>`).join('')}<button class="btn sm pri" type="button" data-act="cfBulk" data-d="ok">Confirmar lo propuesto</button>${nsel ? '<button class="btn sm" type="button" data-act="cfSelNo">Quitar selección</button>' : ''}</div>`;
     return `<div class="card"><div class="row" style="align-items:flex-end">
@@ -113,7 +122,8 @@ async function cfSave(list) {
   recompute(); cfRender();   // las decisiones (Reasignar / Descargo / Eliminar) cambian qué códigos se reciclan
 }
 Object.assign(ACT, {
-  cfTab: b => { UI.conf.tab = b.dataset.t; UI.conf.fam = ''; UI.conf.sel = {}; UI.conf.lim = 150; UI.conf.q = ''; render(); },
+  cfRub: b => { UI.conf.rub = b.dataset.v; UI.conf.fam = ''; UI.conf.sel = {}; UI.conf.lim = 150; cfRender(); },
+  cfTab: b => { UI.conf.tab = b.dataset.t; UI.conf.rub = ''; UI.conf.fam = ''; UI.conf.sel = {}; UI.conf.lim = 150; UI.conf.q = ''; render(); },
   cfFam: b => { UI.conf.fam = b.dataset.b; UI.conf.sel = {}; UI.conf.lim = 150; cfRender(); },
   cfSel: b => { const k = b.dataset.k; if (UI.conf.sel[k]) delete UI.conf.sel[k]; else UI.conf.sel[k] = 1; cfRender(); },
   cfSelAll: () => { cfVisible().list.forEach(it => UI.conf.sel[it.o.code] = 1); cfRender(); },
