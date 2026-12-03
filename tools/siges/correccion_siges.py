@@ -172,17 +172,13 @@ def procesar(page, D, r, S, modo):
         return D.anotar(r, Estado='REVISAR', Detalle=f'El ID {idb} no muestra el código {cod}') or 'REVISAR'
     nuevo = D.v(r, 'Asignado_nuevo'); esperado = D.v(r, 'Asignado_actual')
     asig = campo(page, 'Asignado a'); actual = asig.input_value()
-    for _ in range(30):                                       # el formulario de SIGES llena sus campos después de abrir: no leer vacío
-        if actual.strip() or not esperado.strip(): break
+    for _ in range(15):                                       # el formulario de SIGES llena sus campos después de abrir: dar tiempo antes de escribir encima
+        if actual.strip(): break
         time.sleep(0.2); actual = asig.input_value()
-    if comp(actual) != comp(esperado) and comp(actual) != comp(nuevo):
-        return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'En SIGES dice "{actual}", se esperaba "{esperado}"') or 'REVISAR'
+    # Ya no se exige que el valor actual coincida con el Excel: el bien se identifica por su código (verificado arriba) y se SOBRESCRIBE con lo del Excel.
     cambios = []
     if comp(actual) != comp(nuevo): cambios.append(('Asignado a', 'input', nuevo))
     if rec:
-        desc_act = campo(page, 'Descripción', 'textarea').input_value()
-        if D.v(r, 'Desc_actual') and comp(desc_act) not in (comp(D.v(r, 'Desc_actual')), comp(D.v(r, 'Desc_nueva'))):
-            return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'Descripción en SIGES: "{desc_act[:60]}"') or 'REVISAR'
         for col, et, tipo in (('Desc_nueva', 'Descripción', 'textarea'), ('Calidad_nueva', 'Calidad', 'select'), ('Marca_nueva', 'Marca', 'input'), ('Modelo_nueva', 'Modelo', 'input'), ('Serie_nueva', 'Serie', 'input')):
             val = D.v(r, col)
             if val: cambios.append((et, tipo, val))
