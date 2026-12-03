@@ -186,6 +186,17 @@ def procesar(page, D, r, S, modo):
     if not esperar_codigo(page, cod):
         return D.anotar(r, Estado='REVISAR', Detalle=f'El ID {idb} no muestra el código {cod}') or 'REVISAR'
     nuevo = D.v(r, 'Asignado_nuevo'); esperado = D.v(r, 'Asignado_actual')
+    # El formulario de SIGES llena sus campos DESPUÉS de abrir. Escribir antes de que termine borra valores y el guardado falla.
+    cvalor = campo(page, 'Valor'); tiene_val = cvalor.count() > 0
+    try: page.wait_for_load_state('networkidle', timeout=4000)
+    except PWTimeout: pass
+    if tiene_val:
+        for _ in range(60):
+            if cvalor.input_value().strip(): break
+            time.sleep(0.2)
+        if not cvalor.input_value().strip() and not campo(page, 'Asignado a').input_value().strip():
+            return D.anotar(r, Estado='REVISAR', Detalle='El formulario no terminó de cargar (Valor y Asignado a vacíos): no se escribió nada') or 'REVISAR'
+    valor0 = cvalor.input_value() if tiene_val else None
     asig = campo(page, 'Asignado a'); actual = asig.input_value()
     for _ in range(15):                                       # el formulario de SIGES llena sus campos después de abrir: dar tiempo antes de escribir encima
         if actual.strip(): break
@@ -203,7 +214,14 @@ def procesar(page, D, r, S, modo):
         c = campo(page, et, tipo)
         if not c.count(): return D.anotar(r, Asignado_anterior=actual, Estado='FALLIDO', Detalle=f'No encontré el campo "{et}"') or 'FALLIDO'
         if tipo == 'select': c.select_option(label=val)
-        else: c.fill(val)
+        else:
+            c.fill(val); ok = False
+            for _ in range(3):                                 # comprobar que quedó escrito (los campos con autocompletar a veces lo borran)
+                if comp(c.input_value()) == comp(val): ok = True; break
+                time.sleep(0.4); c.fill(val)
+            if not ok: return D.anotar(r, Asignado_anterior=actual, Estado='FALLIDO', Detalle=f'«{et}» no quedó escrito; no se guardó') or 'FALLIDO'
+    if tiene_val and cvalor.input_value() != valor0:
+        return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'El campo Valor cambió ("{valor0}" → "{cvalor.input_value()}"): no se guardó') or 'REVISAR'
     if modo == 'diagnostico':
         print('\n  DIAGNÓSTICO (no se guardó):', ', '.join(f'{et} = "{val}"' for et, _, val in cambios))
         input('  Revisa la ventana de SIGES y pulsa ENTER para salir sin guardar…'); return 'DIAG'
