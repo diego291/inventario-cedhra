@@ -15,6 +15,8 @@ Doble clic en **INSTALAR.bat**. Si no tienes Python, lo instala; ciérralo y áb
    - Si se corta, vuelve a ejecutar el mismo comando: retoma donde quedó (usa `Correccion_diario.csv`).
 5. Al terminar, el Excel trae Estado/Detalle por bien y la hoja **Resumen**. Cárgalo en inventario-cedhra › Corrección SIGES › **⬆ Cargar resultado**.
 
+Si SIGES te manda a Inicio, el script vuelve solo (tarjeta «Activo Fijo» › «Cargo de Bienes»), busca el código y abre la edición con el lápiz, como una persona; desde ahí sigue así para el resto. Solo te pide ayuda (tecla **C**) si SIGES pide iniciar sesión otra vez o no logra volver.
+
 ## Estados
 - **EXITOSO**: guardado y verificado. **SIN CAMBIO**: ya estaba correcto.
 - **REVISAR**: SIGES no tenía lo esperado (alguien lo cambió, o el ID no corresponde). No se tocó.

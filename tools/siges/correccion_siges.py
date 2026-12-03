@@ -89,21 +89,47 @@ def campo(page, etiqueta, tipo='input'):
     return page.locator(f"xpath=(//label[contains(normalize-space(.), '{etiqueta}')])[1]/following::{tipo}[1]")
 
 def sesion_vencida(page):
+    """Sesión realmente cerrada (pantalla de login). Estar en Inicio NO es esto: de ahí se vuelve a navegar solo."""
     u = page.url.lower()
-    # SIGES, al perder la sesión de Activo Fijo, te devuelve a Inicio (escritorio.siges.sv): también cuenta como sesión perdida
-    return 'login' in u or 'auth' in u or 'escritorio.siges.sv' in u or 'activofijo.siges.sv' not in u or page.locator('input[type=password]').count() > 0
+    return 'login' in u or 'auth' in u or page.locator('input[type=password]').count() > 0
 
-def esperar_sesion(page, panel):
-    beep(); panel.aviso = '🔔 SIGES te sacó a Inicio o cerró la sesión. En esa ventana entra a Activo Fijo › Cargo de Bienes y pulsa C: sigo con el mismo bien.'; panel.dibujar()
+def en_inicio(page):
+    u = page.url.lower()
+    return 'escritorio.siges.sv' in u or re.search(r'/inicio/?($|[?#])', u) is not None or 'activofijo.siges.sv' not in u
+
+def esperar_sesion(page, panel, S=None):
+    beep(); panel.aviso = '🔔 No pude volver solo a Cargo de Bienes. En esa ventana entra a Activo Fijo › Cargo de Bienes (pantalla de búsqueda) y pulsa C: sigo con el mismo bien.'; panel.dibujar()
     if 'msvcrt' in sys.modules:
         while tecla() not in ('C', '\r'): time.sleep(0.3)
     else: input()
     panel.aviso = ''
+    if S is not None and not en_inicio(page): S['busq'] = page.url
 
-def buscar_id(page, codigo, url_busqueda):
-    page.goto(url_busqueda)
-    if sesion_vencida(page): return 'SESION', ''
-    page.wait_for_load_state('networkidle', timeout=T_ESPERA)
+def ir_busqueda(page, S):
+    """Deja el navegador en la búsqueda de Cargo de Bienes. Si SIGES muestra Inicio, hace los pasos de una persona:
+    tarjeta «Activo Fijo» › menú «Cargo de Bienes». Devuelve False si no lo logra (login real u otra pantalla)."""
+    cb = campo(page, 'Código de Inventario')
+    def listo(t):
+        try: cb.wait_for(timeout=t); return True
+        except PWTimeout: return False
+    try:
+        page.goto(S['busq'])
+        if sesion_vencida(page): return False
+        if listo(4000): return True
+        if 'activofijo.siges.sv' not in page.url.lower():            # está en el escritorio de SIGES: entrar a Activo Fijo
+            page.goto(INICIO_URL)
+            if sesion_vencida(page): return False
+            page.get_by_text('Activo Fijo', exact=True).first.click()
+            page.wait_for_url(re.compile(r'activofijo\.siges\.sv'), timeout=T_ESPERA)
+        if sesion_vencida(page): return False
+        page.get_by_text(re.compile(r'^\s*Cargo de Bienes\s*$')).first.click()
+        return listo(T_ESPERA)
+    except Exception:
+        return False
+
+def buscar_id(page, codigo, S):
+    """Busca el código y abre su edición con el lápiz (como una persona). Devuelve (ID, error); ('SESION', '') si no pudo llegar a la búsqueda."""
+    if not ir_busqueda(page, S): return 'SESION', ''
     c = campo(page, 'Código de Inventario'); c.fill(codigo)
     page.get_by_role('button', name=re.compile('Buscar')).click()
     page.get_by_text(re.compile(r'Resultados:')).wait_for(timeout=T_ESPERA)
@@ -113,27 +139,33 @@ def buscar_id(page, codigo, url_busqueda):
     if n > 1: return None, f'{n} resultados para el código'
     fila = filas.first
     a = fila.locator('a[href*="id="]')
-    if a.count():
-        m = re.search(r'[?&]id=(\d+)', a.first.get_attribute('href') or '')
-        if m: return m.group(1), ''
-    lapiz = fila.locator('[title*="ditar" i], .fa-pencil, .fa-pen, .bi-pencil, .glyphicon-pencil').first
-    if not lapiz.count(): lapiz = fila.locator('a, button').nth(1)
-    lapiz.click(); page.wait_for_url(re.compile(r'cargo\?id=\d+'), timeout=T_ESPERA)
+    if a.count(): a.first.click()
+    else:
+        lapiz = fila.locator('[title*="ditar" i], .fa-pencil, .fa-pen, .bi-pencil, .glyphicon-pencil').first
+        if not lapiz.count(): lapiz = fila.locator('a, button').nth(1)
+        lapiz.click()
+    page.wait_for_url(re.compile(r'cargo\?id=\d+'), timeout=T_ESPERA)
     m = re.search(r'[?&]id=(\d+)', page.url)
     return (m.group(1), '') if m else (None, 'No se obtuvo el ID desde el lápiz')
 
-def procesar(page, D, r, url_busqueda, modo):
+def procesar(page, D, r, S, modo):
     cod = D.v(r, 'Codigo'); idb = D.v(r, 'ID_SIGES'); rec = D.v(r, 'Tipo') == 'Reasignado'
-    if not idb:
-        idb, err = buscar_id(page, cod, url_busqueda)
-        if idb == 'SESION': return 'SESION'
-        if not idb: return D.anotar(r, Estado='NO ENCONTRADO', Detalle=err) or 'NO ENCONTRADO'
-        D.anotar(r, ID_SIGES=idb, Estado='', Detalle='')
+    abierto = False
+    if idb and S['directo'] and modo != 'mapear':            # atajo: abrir por ID. Si SIGES lo manda a Inicio, desde ahí todo va como persona
+        page.goto(EDIT_URL.format(id=idb))
+        try: page.wait_for_load_state('networkidle', timeout=T_ESPERA)
+        except PWTimeout: pass
+        if sesion_vencida(page): return 'SESION'
+        if en_inicio(page): S['directo'] = False
+        else: abierto = True
+    if not abierto:
+        nid, err = buscar_id(page, cod, S)
+        if nid == 'SESION': return 'SESION'
+        if not nid: return D.anotar(r, Estado='NO ENCONTRADO', Detalle=err) or 'NO ENCONTRADO'
+        if nid != idb: D.anotar(r, ID_SIGES=nid, Estado='', Detalle=''); idb = nid
         if modo == 'mapear': return 'ID'
-    elif modo == 'mapear': return 'ID'
-    page.goto(EDIT_URL.format(id=idb))
-    if sesion_vencida(page): return 'SESION'      # antes de esperar: en Inicio la red nunca queda quieta y el script parecía colgado
-    page.wait_for_load_state('networkidle', timeout=T_ESPERA)
+        try: page.wait_for_load_state('networkidle', timeout=T_ESPERA)
+        except PWTimeout: pass
     if sesion_vencida(page): return 'SESION'
     if page.get_by_text(cod, exact=True).count() == 0:
         return D.anotar(r, Estado='REVISAR', Detalle=f'El ID {idb} no muestra el código {cod}') or 'REVISAR'
@@ -204,7 +236,7 @@ def main():
         page = ctx.pages[0] if ctx.pages else ctx.new_page(); page.set_default_timeout(T_ESPERA)
         page.goto(INICIO_URL)
         input('\n1) Inicia sesión en SIGES si hace falta.\n2) Entra a Activo Fijo › Cargo de Bienes (pantalla de búsqueda).\n3) Pulsa ENTER aquí… ')
-        url_busqueda = page.url
+        S = {'busq': page.url, 'directo': True}
         P = Panel(len(pend)); detener = False
         try:
             for r in pend:
@@ -219,10 +251,11 @@ def main():
                 st = None; errores = 0
                 while st is None:                  # esperar la sesión no gasta intentos: sigue con el MISMO bien
                     try:
-                        st = procesar(page, D, r, url_busqueda, modo)
-                        if st == 'SESION': esperar_sesion(page, P); st = None
+                        st = procesar(page, D, r, S, modo)
+                        if st == 'SESION': esperar_sesion(page, P, S); st = None
                     except Exception as e:
-                        if sesion_vencida(page): esperar_sesion(page, P); continue
+                        if sesion_vencida(page): esperar_sesion(page, P, S); continue
+                        if en_inicio(page): S['directo'] = False
                         errores += 1
                         if errores >= 2: st = 'FALLIDO'; D.anotar(r, Estado='FALLIDO', Detalle=str(e).split('\n')[0][:250])
                 if st == 'DIAG': return
