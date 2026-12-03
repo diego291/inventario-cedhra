@@ -25,6 +25,7 @@ EDIT_URL = 'https://activofijo.siges.sv/af/pp/cargo?id={id}&edit=true'
 INICIO_URL = 'https://escritorio.siges.sv/pp/inicio'
 MSG_OK = 'se guardó correctamente'
 PAUSA_ENTRE = 0.4          # segundos entre bienes
+FORMA_DEFECTO = 'DONADO'   # SIGES exige «Forma de Adquisición»: si el bien la tiene vacía se llena con esta (si ya tiene una, no se toca)
 T_ESPERA = 20000           # ms para cargas y guardado
 FINALES = {'EXITOSO', 'SIN CAMBIO'}
 
@@ -164,6 +165,23 @@ def esperar_codigo(page, cod, t=T_ESPERA):
     try: page.get_by_text(cod, exact=True).first.wait_for(timeout=t); return True
     except PWTimeout: return False
 
+def completar_forma(page):
+    """Si «Forma de Adquisición» está vacía la llena con FORMA_DEFECTO. Devuelve True si la llenó."""
+    for tipo in ('select', 'input'):
+        c = campo(page, 'Forma de Adquisición', tipo)
+        if not c.count(): continue
+        try:
+            if tipo == 'select':
+                txt = c.evaluate("e => e.options && e.selectedIndex >= 0 ? e.options[e.selectedIndex].text : ''")
+                if txt.strip() and 'SELECCION' not in norm(txt) and c.input_value().strip() not in ('', '0', '-1'): return False
+                c.select_option(label=FORMA_DEFECTO)
+            else:
+                if c.input_value().strip(): return False
+                c.fill(FORMA_DEFECTO)
+            return True
+        except Exception: return False
+    return False
+
 def procesar(page, D, r, S, modo):
     cod = D.v(r, 'Codigo'); idb = D.v(r, 'ID_SIGES'); rec = D.v(r, 'Tipo') == 'Reasignado'
     abierto = False
@@ -220,21 +238,24 @@ def procesar(page, D, r, S, modo):
                 if comp(c.input_value()) == comp(val): ok = True; break
                 time.sleep(0.4); c.fill(val)
             if not ok: return D.anotar(r, Asignado_anterior=actual, Estado='FALLIDO', Detalle=f'«{et}» no quedó escrito; no se guardó') or 'FALLIDO'
+    forma = completar_forma(page)
     if tiene_val and cvalor.input_value() != valor0:
         return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'El campo Valor cambió ("{valor0}" → "{cvalor.input_value()}"): no se guardó') or 'REVISAR'
     if modo == 'diagnostico':
         print('\n  DIAGNÓSTICO (no se guardó):', ', '.join(f'{et} = "{val}"' for et, _, val in cambios))
         input('  Revisa la ventana de SIGES y pulsa ENTER para salir sin guardar…'); return 'DIAG'
-    page.get_by_role('button', name=re.compile('Guardar')).click()
-    try:
-        page.get_by_text(re.compile(MSG_OK, re.I)).wait_for(timeout=T_ESPERA)
-    except PWTimeout:
-        err = page.locator('.alert-danger, .alert-error, .text-danger, .invalid-feedback, .ui-messages-error').all_inner_texts()
-        return D.anotar(r, Asignado_anterior=actual, Estado='FALLIDO', Detalle=('; '.join(t.strip() for t in err if t.strip()) or 'Sin mensaje de guardado')[:250]) or 'FALLIDO'
+    for intento in (1, 2):
+        page.get_by_role('button', name=re.compile('Guardar')).click()
+        try:
+            page.get_by_text(re.compile(MSG_OK, re.I)).wait_for(timeout=T_ESPERA); break
+        except PWTimeout:
+            err = [t.strip() for t in page.locator('.alert-danger, .alert-error, .text-danger, .invalid-feedback, .ui-messages-error').all_inner_texts() if t.strip()]
+            if intento == 1 and not forma and any('forma de adquisici' in norm(t).lower() for t in err) and completar_forma(page): forma = True; continue
+            return D.anotar(r, Asignado_anterior=actual, Estado='FALLIDO', Detalle=('; '.join(err) or 'Sin mensaje de guardado')[:250]) or 'FALLIDO'
     final = campo(page, 'Asignado a').input_value()
     if comp(final) != comp(nuevo):
         return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'Guardó, pero quedó "{final}"') or 'REVISAR'
-    return D.anotar(r, Asignado_anterior=actual, Estado='EXITOSO', Detalle=', '.join(et for et, _, _ in cambios)) or 'EXITOSO'
+    return D.anotar(r, Asignado_anterior=actual, Estado='EXITOSO', Detalle=', '.join([et for et, _, _ in cambios] + ([f'Forma de Adquisición ({FORMA_DEFECTO}, estaba vacía)'] if forma else []))) or 'EXITOSO'
 
 # ---------------- panel ----------------
 class Panel:
