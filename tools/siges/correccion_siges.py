@@ -138,15 +138,31 @@ def buscar_id(page, codigo, S):
     if n == 0: return None, 'Sin resultados (¿Estado distinto de EXISTENTE?)'
     if n > 1: return None, f'{n} resultados para el código'
     fila = filas.first
-    a = fila.locator('a[href*="id="]')
-    if a.count(): a.first.click()
-    else:
-        lapiz = fila.locator('[title*="ditar" i], .fa-pencil, .fa-pen, .bi-pencil, .glyphicon-pencil').first
-        if not lapiz.count(): lapiz = fila.locator('a, button').nth(1)
-        lapiz.click()
+    ed = fila.locator('a[href*="edit=true"]'); lapiz = fila.locator('[title*="ditar" i], .fa-pencil, .fa-pen, .bi-pencil, .glyphicon-pencil')
+    ver = fila.locator('a[href*="id="]')
+    if ed.count(): ed.first.click()                      # el lápiz (editar), nunca el ojo (ver: edit=false)
+    elif lapiz.count(): lapiz.first.click()
+    elif ver.count(): ver.first.click()
+    else: fila.locator('a, button').nth(1).click()
     page.wait_for_url(re.compile(r'cargo\?id=\d+'), timeout=T_ESPERA)
     m = re.search(r'[?&]id=(\d+)', page.url)
-    return (m.group(1), '') if m else (None, 'No se obtuvo el ID desde el lápiz')
+    if not m: return None, 'No se obtuvo el ID desde el lápiz'
+    asegurar_edicion(page, m.group(1))
+    return m.group(1), ''
+
+def asegurar_edicion(page, idb):
+    """Si SIGES abrió la pantalla en modo ver (edit=false), la pasa a edición."""
+    if 'edit=false' not in page.url.lower(): return
+    try:
+        page.get_by_role('link', name=re.compile(r'^\s*Editar', re.I)).or_(page.get_by_role('button', name=re.compile(r'^\s*Editar', re.I))).first.click(timeout=3000)
+        page.wait_for_url(re.compile(r'edit=true'), timeout=6000)
+    except Exception:
+        page.goto(EDIT_URL.format(id=idb))
+
+def esperar_codigo(page, cod, t=T_ESPERA):
+    """Espera a que el bien aparezca en pantalla (más fiable y rápido que esperar a que la red se calme)."""
+    try: page.get_by_text(cod, exact=True).first.wait_for(timeout=t); return True
+    except PWTimeout: return False
 
 def procesar(page, D, r, S, modo):
     cod = D.v(r, 'Codigo'); idb = D.v(r, 'ID_SIGES'); rec = D.v(r, 'Tipo') == 'Reasignado'
@@ -154,8 +170,8 @@ def procesar(page, D, r, S, modo):
     if S['persona'] > 0: S['persona'] -= 1                   # tras un rebote a Inicio: unos bienes como persona, y luego se vuelve a probar el atajo
     elif idb and modo != 'mapear':                           # atajo: abrir por ID
         page.goto(EDIT_URL.format(id=idb))
-        try: page.wait_for_load_state('networkidle', timeout=T_ESPERA)
-        except PWTimeout: pass
+        if sesion_vencida(page): return 'SESION'
+        esperar_codigo(page, cod, 8000)
         if sesion_vencida(page): return 'SESION'
         if en_inicio(page): S['pen'] = min(40, S['pen'] * 2 or 2); S['persona'] = S['pen']   # SIGES lo mandó a Inicio: como persona (más tiempo si se repite)
         else: abierto = True; S['pen'] = 0
@@ -165,10 +181,9 @@ def procesar(page, D, r, S, modo):
         if not nid: return D.anotar(r, Estado='NO ENCONTRADO', Detalle=err) or 'NO ENCONTRADO'
         if nid != idb: D.anotar(r, ID_SIGES=nid, Estado='', Detalle=''); idb = nid
         if modo == 'mapear': return 'ID'
-        try: page.wait_for_load_state('networkidle', timeout=T_ESPERA)
-        except PWTimeout: pass
     if sesion_vencida(page): return 'SESION'
-    if page.get_by_text(cod, exact=True).count() == 0:
+    asegurar_edicion(page, idb)
+    if not esperar_codigo(page, cod):
         return D.anotar(r, Estado='REVISAR', Detalle=f'El ID {idb} no muestra el código {cod}') or 'REVISAR'
     nuevo = D.v(r, 'Asignado_nuevo'); esperado = D.v(r, 'Asignado_actual')
     asig = campo(page, 'Asignado a'); actual = asig.input_value()
