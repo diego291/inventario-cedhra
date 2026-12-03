@@ -25,6 +25,7 @@ EDIT_URL = 'https://activofijo.siges.sv/af/pp/cargo?id={id}&edit=true'
 INICIO_URL = 'https://escritorio.siges.sv/pp/inicio'
 MSG_OK = 'se guardó correctamente'
 PAUSA_ENTRE = 0.4          # segundos entre bienes
+VALOR_MINIMO = '1.00'      # SIGES no guarda un bien con valor de adquisición 0: si está en 0 se pone este valor simbólico (queda anotado en Detalle)
 FORMA_DEFECTO = 'DONADO'   # SIGES exige «Forma de Adquisición»: si el bien la tiene vacía se llena con esta (si ya tiene una, no se toca)
 T_ESPERA = 20000           # ms para cargas y guardado
 FINALES = {'EXITOSO', 'SIN CAMBIO'}
@@ -165,6 +166,10 @@ def esperar_codigo(page, cod, t=T_ESPERA):
     try: page.get_by_text(cod, exact=True).first.wait_for(timeout=t); return True
     except PWTimeout: return False
 
+def valor_num(t):
+    try: return float(re.sub(r'[^0-9.\-]', '', str(t or '').replace(',', '')) or 0)
+    except ValueError: return 0.0
+
 def completar_forma(page):
     """Si «Forma de Adquisición» está vacía la llena con FORMA_DEFECTO. Devuelve True si la llenó."""
     for tipo in ('select', 'input'):
@@ -239,6 +244,9 @@ def procesar(page, D, r, S, modo):
                 time.sleep(0.4); c.fill(val)
             if not ok: return D.anotar(r, Asignado_anterior=actual, Estado='FALLIDO', Detalle=f'«{et}» no quedó escrito; no se guardó') or 'FALLIDO'
     forma = completar_forma(page)
+    valor_puesto = False
+    if tiene_val and valor_num(cvalor.input_value()) <= 0:     # valor en 0: SIGES lo rechaza
+        cvalor.fill(VALOR_MINIMO); valor_puesto = comp(cvalor.input_value()) != ''; valor0 = cvalor.input_value()
     if tiene_val and cvalor.input_value() != valor0:
         return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'El campo Valor cambió ("{valor0}" → "{cvalor.input_value()}"): no se guardó') or 'REVISAR'
     if modo == 'diagnostico':
@@ -256,7 +264,7 @@ def procesar(page, D, r, S, modo):
     final = campo(page, 'Asignado a').input_value()
     if comp(final) != comp(nuevo):
         return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'Guardó, pero quedó "{final}"') or 'REVISAR'
-    return D.anotar(r, Asignado_anterior=actual, Estado='EXITOSO', Detalle=', '.join([et for et, _, _ in cambios] + ([f'Forma de Adquisición ({FORMA_DEFECTO}, estaba vacía)'] if forma else []))) or 'EXITOSO'
+    return D.anotar(r, Asignado_anterior=actual, Estado='EXITOSO', Detalle=', '.join([et for et, _, _ in cambios] + ([f'Forma de Adquisición ({FORMA_DEFECTO}, estaba vacía)'] if forma else []) + ([f'Valor estaba en 0: se puso {VALOR_MINIMO}'] if valor_puesto else []))) or 'EXITOSO'
 
 # ---------------- panel ----------------
 class Panel:
