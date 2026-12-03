@@ -4,7 +4,7 @@ Corrección SIGES · script local (Playwright)  v1.0
 Lee el Excel que exporta inventario-cedhra (página "Corrección SIGES") y, bien por bien:
   1. Abre la edición en SIGES (directo por ID si ya lo tiene; si no, lo busca por código y guarda el ID).
   2. Comprueba que el código en pantalla y el "Asignado a" actual coincidan con el Excel (si no → REVISAR).
-  3. Cambia "Asignado a" y, en los Reasignados, Descripción, Calidad, Marca, Modelo y Serie.
+  3. Cambia "Asignado a" y, y, si el Excel trae valor, Descripción, Calidad, Marca, Modelo y Serie (cualquier tipo).
   4. Guarda, espera el mensaje verde y vuelve a leer el valor guardado.
 Nunca toca datos financieros ni Tipo de Bien.
 
@@ -188,7 +188,7 @@ def completar_forma(page):
     return False
 
 def procesar(page, D, r, S, modo):
-    cod = D.v(r, 'Codigo'); idb = D.v(r, 'ID_SIGES'); rec = D.v(r, 'Tipo') == 'Reasignado'
+    cod = D.v(r, 'Codigo'); idb = D.v(r, 'ID_SIGES'); rec = True   # Desc/Calidad/Marca/Modelo/Serie se aplican en cualquier tipo, solo si la columna trae valor
     abierto = False
     if S['persona'] > 0: S['persona'] -= 1                   # tras un rebote a Inicio: unos bienes como persona, y luego se vuelve a probar el atajo
     elif idb and modo != 'mapear':                           # atajo: abrir por ID
