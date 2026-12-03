@@ -6,7 +6,7 @@
  * (tipo 'bien', clave 'i:sc:<código>').
  */
 const SC_ST = { EXITOSO: ['ok', '✔ Corregido'], REVISAR: ['wa', '⚠ Revisar'], FALLIDO: ['bad', '✕ Fallido'], 'NO ENCONTRADO': ['bad', '? No encontrado'], 'SIN CAMBIO': ['ok', '= Sin cambio'] };
-const SC_HEAD = ['Codigo', 'Tipo', 'Ubicacion', 'Asignado_actual', 'Asignado_nuevo', 'Desc_actual', 'Desc_nueva', 'Calidad_nueva', 'Marca_nueva', 'Modelo_nueva', 'Serie_nueva', 'ID_SIGES', 'Asignado_anterior', 'Estado', 'Detalle', 'Fecha_hora'];
+const SC_HEAD = ['Codigo', 'Tipo', 'Ubicacion', 'Asignado_actual', 'Asignado_nuevo', 'Desc_actual', 'Desc_nueva', 'Calidad_nueva', 'Marca_nueva', 'Modelo_nueva', 'Serie_nueva', 'ID_SIGES', 'Asignado_anterior', 'Estado', 'Detalle', 'Fecha_hora', 'Observacion'];
 UI.scorr = UI.scorr || { t: '', st: 'pend', q: '', lim: 300 };
 TITLES.scorr = ['Corrección SIGES', 'Bienes que ya existen en SIGES: ubicación (“Asignado a”) y, en los reciclados, datos descriptivos'];
 
@@ -24,6 +24,7 @@ function scAll() {
     let cal = norm(c.F); if (cal === 'REGULAR' && cfg.regular) cal = cfg.regular;
     const x = { code, tipo: rec ? 'Reasignado' : 'Conservado', ubic: c.E, asigAct: String(o.asig || ''), asig: String(asig || ''), descAct: String(o.desc || '') };
     if (rec) Object.assign(x, { desc: String(ld.desc || cgDescCat(c) || '').trim(), cal, marca: String(ld.marca || reg.marca || ''), modelo: String(ld.modelo || reg.modelo || ''), serie: N0(c.row.AF) === 1 ? String(reg.serie || '') : '' });
+    x.obs = String(ld.obs || cgObs(c) || '').trim();
     x.sinCambio = !rec && norm(x.asigAct) === norm(x.asig);
     x.falta = !x.asig ? 'Sin “Asignado a” nuevo (ubicación sin nombre o responsable sin DUI)' : '';
     x.m = scMark(code); out.push(x);
@@ -36,7 +37,7 @@ function scChip(x) { const s = scEst(x); if (!s) return x.falta ? '<span class="
 function scFiltra(L) {
   const s = UI.scorr, q = norm(s.q);
   return L.filter(x => (!s.t || x.tipo === s.t) && (!s.st || (s.st === 'pend' ? !scEst(x) : s.st === 'prob' ? ['REVISAR', 'FALLIDO', 'NO ENCONTRADO'].includes(scEst(x)) : scEst(x) === s.st))
-    && (!q || [x.code, x.ubic, x.asigAct, x.asig, x.descAct, x.desc].some(v => norm(v).includes(q))));
+    && (!q || [x.code, x.ubic, x.asigAct, x.asig, x.descAct, x.desc, x.obs].some(v => norm(v).includes(q))));
 }
 const scPorHacer = L => L.filter(x => !x.sinCambio && !x.falta && (!x.m || x.m.st !== 'EXITOSO'));
 
@@ -61,10 +62,11 @@ MODS.scorr = {
   },
   table(L) {
     const s = UI.scorr; if (!L.length) return '<div class="card empty">Sin bienes con ese filtro.</div>';
-    return `<div class="tw tall"><table class="t"><thead><tr><th>Código</th><th>Tipo</th><th>Asignado actual → nuevo</th><th>Cambios descriptivos</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>
+    return `<div class="tw tall"><table class="t"><thead><tr><th>Código</th><th>Tipo</th><th>Asignado actual → nuevo</th><th>Cambios descriptivos</th><th>Observación</th><th>Estado</th><th>Detalle</th></tr></thead><tbody>
     ${L.slice(0, s.lim).map(x => `<tr class="click" data-act="finv" data-code="${esc(x.code)}"><td class="code">${esc(x.code)}</td><td>${x.tipo === 'Conservado' ? '<span class="chip ok">🔒 Conserv.</span>' : '<span class="chip in">↺ Reasig.</span>'}</td>
       <td>${esc(x.asigAct || '—')} → <b>${esc(x.asig || '—')}</b></td>
       <td class="hint">${x.tipo === 'Reasignado' ? `${esc(x.descAct)} → <b>${esc(x.desc)}</b><br>${esc([x.cal, x.marca, x.modelo, x.serie].filter(Boolean).join(' · '))}` : ''}</td>
+      <td class="hint">${esc(x.obs)}</td>
       <td>${scChip(x)}</td><td class="hint">${esc((x.m && x.m.det) || x.falta || '')}${x.m && x.m.f ? `<br>${esc(x.m.f)}` : ''}</td></tr>`).join('')}
     </tbody></table>${L.length > s.lim ? `<div class="more"><button class="btn sm" data-act="scMore" type="button">Mostrar más (de ${fmtN(L.length)})</button></div>` : ''}</div>`;
   }
@@ -76,7 +78,7 @@ ACT.scMore = () => { UI.scorr.lim += 300; $('#scT').innerHTML = MODS.scorr.table
 ACT.scExp = async b => {
   const L = scPorHacer(scAll()); if (!L.length) return; b.disabled = true;
   try {
-    const rows = L.map(x => { const r = x.tipo === 'Reasignado'; return [x.code, x.tipo, x.ubic, x.asigAct, x.asig, x.descAct, r ? x.desc : '', r ? x.cal : '', r ? x.marca : '', r ? x.modelo : '', r ? x.serie : '', (x.m && x.m.id) || '', '', '', '', '']; });
+    const rows = L.map(x => { const r = x.tipo === 'Reasignado'; return [x.code, x.tipo, x.ubic, x.asigAct, x.asig, x.descAct, r ? x.desc : '', r ? x.cal : '', r ? x.marca : '', r ? x.modelo : '', r ? x.serie : '', (x.m && x.m.id) || '', '', '', '', '', x.obs]; });
     const r = await api('api_g_tablas', 'Correccion SIGES', [{ t: 'CORRECCION', head: SC_HEAD, rows }]); descarga(r);
   } catch (e) { toast(errMsg(e), true); } b.disabled = false;
 };
