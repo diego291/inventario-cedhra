@@ -43,6 +43,8 @@ def norm(s):
     s = unicodedata.normalize('NFD', str(s or '')); s = ''.join(c for c in s if unicodedata.category(c) != 'Mn')
     return re.sub(r'\s+', ' ', s).strip().upper()
 
+def comp(s): return norm(s).replace(' ', '')   # compara sin espacios: el inventario base trae palabras cortadas ("AULA INFORMATIC A")
+
 # ---------------- Excel + diario (para retomar sin perder nada) ----------------
 class Datos:
     def __init__(self, ruta):
@@ -131,13 +133,13 @@ def procesar(page, D, r, url_busqueda, modo):
         return D.anotar(r, Estado='REVISAR', Detalle=f'El ID {idb} no muestra el código {cod}') or 'REVISAR'
     asig = campo(page, 'Asignado a'); actual = asig.input_value()
     nuevo = D.v(r, 'Asignado_nuevo'); esperado = D.v(r, 'Asignado_actual')
-    if norm(actual) != norm(esperado) and norm(actual) != norm(nuevo):
+    if comp(actual) != comp(esperado) and comp(actual) != comp(nuevo):
         return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'En SIGES dice "{actual}", se esperaba "{esperado}"') or 'REVISAR'
     cambios = []
-    if norm(actual) != norm(nuevo): cambios.append(('Asignado a', 'input', nuevo))
+    if comp(actual) != comp(nuevo): cambios.append(('Asignado a', 'input', nuevo))
     if rec:
         desc_act = campo(page, 'Descripción', 'textarea').input_value()
-        if D.v(r, 'Desc_actual') and norm(desc_act) not in (norm(D.v(r, 'Desc_actual')), norm(D.v(r, 'Desc_nueva'))):
+        if D.v(r, 'Desc_actual') and comp(desc_act) not in (comp(D.v(r, 'Desc_actual')), comp(D.v(r, 'Desc_nueva'))):
             return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'Descripción en SIGES: "{desc_act[:60]}"') or 'REVISAR'
         for col, et, tipo in (('Desc_nueva', 'Descripción', 'textarea'), ('Calidad_nueva', 'Calidad', 'select'), ('Marca_nueva', 'Marca', 'input'), ('Modelo_nueva', 'Modelo', 'input'), ('Serie_nueva', 'Serie', 'input')):
             val = D.v(r, col)
@@ -159,7 +161,7 @@ def procesar(page, D, r, url_busqueda, modo):
         err = page.locator('.alert-danger, .alert-error, .text-danger, .invalid-feedback, .ui-messages-error').all_inner_texts()
         return D.anotar(r, Asignado_anterior=actual, Estado='FALLIDO', Detalle=('; '.join(t.strip() for t in err if t.strip()) or 'Sin mensaje de guardado')[:250]) or 'FALLIDO'
     final = campo(page, 'Asignado a').input_value()
-    if norm(final) != norm(nuevo):
+    if comp(final) != comp(nuevo):
         return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'Guardó, pero quedó "{final}"') or 'REVISAR'
     return D.anotar(r, Asignado_anterior=actual, Estado='EXITOSO', Detalle=', '.join(et for et, _, _ in cambios)) or 'EXITOSO'
 
