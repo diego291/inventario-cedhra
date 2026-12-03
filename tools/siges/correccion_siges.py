@@ -90,17 +90,20 @@ def campo(page, etiqueta, tipo='input'):
 
 def sesion_vencida(page):
     u = page.url.lower()
-    return 'login' in u or 'auth' in u or page.locator('input[type=password]').count() > 0
+    # SIGES, al perder la sesión de Activo Fijo, te devuelve a Inicio (escritorio.siges.sv): también cuenta como sesión perdida
+    return 'login' in u or 'auth' in u or 'escritorio.siges.sv' in u or 'activofijo.siges.sv' not in u or page.locator('input[type=password]').count() > 0
 
 def esperar_sesion(page, panel):
-    beep(); panel.aviso = '🔔 Sesión vencida. Entra a SIGES en esa ventana y pulsa C.'; panel.dibujar()
+    beep(); panel.aviso = '🔔 SIGES te sacó a Inicio o cerró la sesión. En esa ventana entra a Activo Fijo › Cargo de Bienes y pulsa C: sigo con el mismo bien.'; panel.dibujar()
     if 'msvcrt' in sys.modules:
         while tecla() not in ('C', '\r'): time.sleep(0.3)
     else: input()
     panel.aviso = ''
 
 def buscar_id(page, codigo, url_busqueda):
-    page.goto(url_busqueda); page.wait_for_load_state('networkidle', timeout=T_ESPERA)
+    page.goto(url_busqueda)
+    if sesion_vencida(page): return 'SESION', ''
+    page.wait_for_load_state('networkidle', timeout=T_ESPERA)
     c = campo(page, 'Código de Inventario'); c.fill(codigo)
     page.get_by_role('button', name=re.compile('Buscar')).click()
     page.get_by_text(re.compile(r'Resultados:')).wait_for(timeout=T_ESPERA)
@@ -123,11 +126,14 @@ def procesar(page, D, r, url_busqueda, modo):
     cod = D.v(r, 'Codigo'); idb = D.v(r, 'ID_SIGES'); rec = D.v(r, 'Tipo') == 'Reasignado'
     if not idb:
         idb, err = buscar_id(page, cod, url_busqueda)
+        if idb == 'SESION': return 'SESION'
         if not idb: return D.anotar(r, Estado='NO ENCONTRADO', Detalle=err) or 'NO ENCONTRADO'
         D.anotar(r, ID_SIGES=idb, Estado='', Detalle='')
         if modo == 'mapear': return 'ID'
     elif modo == 'mapear': return 'ID'
-    page.goto(EDIT_URL.format(id=idb)); page.wait_for_load_state('networkidle', timeout=T_ESPERA)
+    page.goto(EDIT_URL.format(id=idb))
+    if sesion_vencida(page): return 'SESION'      # antes de esperar: en Inicio la red nunca queda quieta y el script parecía colgado
+    page.wait_for_load_state('networkidle', timeout=T_ESPERA)
     if sesion_vencida(page): return 'SESION'
     if page.get_by_text(cod, exact=True).count() == 0:
         return D.anotar(r, Estado='REVISAR', Detalle=f'El ID {idb} no muestra el código {cod}') or 'REVISAR'
@@ -210,14 +216,15 @@ def main():
                     P.estado = 'Corriendo'
                 if detener: break
                 cod = D.v(r, 'Codigo')
-                for intento in (1, 2):
+                st = None; errores = 0
+                while st is None:                  # esperar la sesión no gasta intentos: sigue con el MISMO bien
                     try:
                         st = procesar(page, D, r, url_busqueda, modo)
-                        if st == 'SESION': esperar_sesion(page, P); continue
-                        break
+                        if st == 'SESION': esperar_sesion(page, P); st = None
                     except Exception as e:
                         if sesion_vencida(page): esperar_sesion(page, P); continue
-                        if intento == 2: st = 'FALLIDO'; D.anotar(r, Estado='FALLIDO', Detalle=str(e).split('\n')[0][:250])
+                        errores += 1
+                        if errores >= 2: st = 'FALLIDO'; D.anotar(r, Estado='FALLIDO', Detalle=str(e).split('\n')[0][:250])
                 if st == 'DIAG': return
                 P.sumar(cod, st); P.dibujar(); time.sleep(PAUSA_ENTRE)
         finally:
