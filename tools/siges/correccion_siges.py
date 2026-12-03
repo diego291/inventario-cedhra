@@ -151,13 +151,14 @@ def buscar_id(page, codigo, S):
 def procesar(page, D, r, S, modo):
     cod = D.v(r, 'Codigo'); idb = D.v(r, 'ID_SIGES'); rec = D.v(r, 'Tipo') == 'Reasignado'
     abierto = False
-    if idb and S['directo'] and modo != 'mapear':            # atajo: abrir por ID. Si SIGES lo manda a Inicio, desde ahí todo va como persona
+    if S['persona'] > 0: S['persona'] -= 1                   # tras un rebote a Inicio: unos bienes como persona, y luego se vuelve a probar el atajo
+    elif idb and modo != 'mapear':                           # atajo: abrir por ID
         page.goto(EDIT_URL.format(id=idb))
         try: page.wait_for_load_state('networkidle', timeout=T_ESPERA)
         except PWTimeout: pass
         if sesion_vencida(page): return 'SESION'
-        if en_inicio(page): S['directo'] = False
-        else: abierto = True
+        if en_inicio(page): S['pen'] = min(40, S['pen'] * 2 or 2); S['persona'] = S['pen']   # SIGES lo mandó a Inicio: como persona (más tiempo si se repite)
+        else: abierto = True; S['pen'] = 0
     if not abierto:
         nid, err = buscar_id(page, cod, S)
         if nid == 'SESION': return 'SESION'
@@ -169,8 +170,11 @@ def procesar(page, D, r, S, modo):
     if sesion_vencida(page): return 'SESION'
     if page.get_by_text(cod, exact=True).count() == 0:
         return D.anotar(r, Estado='REVISAR', Detalle=f'El ID {idb} no muestra el código {cod}') or 'REVISAR'
-    asig = campo(page, 'Asignado a'); actual = asig.input_value()
     nuevo = D.v(r, 'Asignado_nuevo'); esperado = D.v(r, 'Asignado_actual')
+    asig = campo(page, 'Asignado a'); actual = asig.input_value()
+    for _ in range(30):                                       # el formulario de SIGES llena sus campos después de abrir: no leer vacío
+        if actual.strip() or not esperado.strip(): break
+        time.sleep(0.2); actual = asig.input_value()
     if comp(actual) != comp(esperado) and comp(actual) != comp(nuevo):
         return D.anotar(r, Asignado_anterior=actual, Estado='REVISAR', Detalle=f'En SIGES dice "{actual}", se esperaba "{esperado}"') or 'REVISAR'
     cambios = []
@@ -236,7 +240,7 @@ def main():
         page = ctx.pages[0] if ctx.pages else ctx.new_page(); page.set_default_timeout(T_ESPERA)
         page.goto(INICIO_URL)
         input('\n1) Inicia sesión en SIGES si hace falta.\n2) Entra a Activo Fijo › Cargo de Bienes (pantalla de búsqueda).\n3) Pulsa ENTER aquí… ')
-        S = {'busq': page.url, 'directo': True}
+        S = {'busq': page.url, 'persona': 0, 'pen': 0}
         P = Panel(len(pend)); detener = False
         try:
             for r in pend:
@@ -255,7 +259,7 @@ def main():
                         if st == 'SESION': esperar_sesion(page, P, S); st = None
                     except Exception as e:
                         if sesion_vencida(page): esperar_sesion(page, P, S); continue
-                        if en_inicio(page): S['directo'] = False
+                        if en_inicio(page): S['persona'] = max(S['persona'], 2)
                         errores += 1
                         if errores >= 2: st = 'FALLIDO'; D.anotar(r, Estado='FALLIDO', Detalle=str(e).split('\n')[0][:250])
                 if st == 'DIAG': return
