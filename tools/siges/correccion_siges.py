@@ -251,6 +251,7 @@ def procesar(page, D, r, S, modo):
         except PWTimeout:
             err = [t.strip() for t in page.locator('.alert-danger, .alert-error, .text-danger, .invalid-feedback, .ui-messages-error').all_inner_texts() if t.strip()]
             if intento == 1 and not forma and any('forma de adquisici' in norm(t).lower() for t in err) and completar_forma(page): forma = True; continue
+            if any('modificado por otro usuario' in t.lower() for t in err): return 'REABRIR'      # versión vieja del bien: se vuelve a abrir y se repite
             return D.anotar(r, Asignado_anterior=actual, Estado='FALLIDO', Detalle=('; '.join(err) or 'Sin mensaje de guardado')[:250]) or 'FALLIDO'
     final = campo(page, 'Asignado a').input_value()
     if comp(final) != comp(nuevo):
@@ -307,6 +308,9 @@ def main():
                     try:
                         st = procesar(page, D, r, S, modo)
                         if st == 'SESION': esperar_sesion(page, P, S); st = None
+                        elif st == 'REABRIR':
+                            errores += 1; st = None
+                            if errores >= 3: st = 'FALLIDO'; D.anotar(r, Estado='FALLIDO', Detalle='SIGES dice que el bien fue modificado por otro usuario (3 intentos)')
                     except Exception as e:
                         if sesion_vencida(page): esperar_sesion(page, P, S); continue
                         if en_inicio(page): S['persona'] = max(S['persona'], 2)
