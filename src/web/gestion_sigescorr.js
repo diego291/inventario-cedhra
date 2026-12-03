@@ -24,7 +24,7 @@ function scAll() {
     let cal = norm(c.F); if (cal === 'REGULAR' && cfg.regular) cal = cfg.regular;
     const x = { code, tipo: rec ? 'Reasignado' : 'Conservado', ubic: c.E, asigAct: String(o.asig || ''), asig: String(asig || ''), descAct: String(o.desc || '') };
     if (rec) Object.assign(x, { desc: String(ld.desc || cgDescCat(c) || '').trim(), cal, marca: String(ld.marca || reg.marca || ''), modelo: String(ld.modelo || reg.modelo || ''), serie: N0(c.row.AF) === 1 ? String(reg.serie || '') : '' });
-    x.obs = String(ld.obs || cgObs(c) || '').trim();
+    x.nota = String((cgD().bien['i:sc:' + code] || {}).obs || '').trim(); x.auto = String(ld.obs || cgObs(c) || '').trim(); x.obs = x.nota || x.auto;
     x.sinCambio = !rec && norm(x.asigAct) === norm(x.asig);
     x.falta = !x.asig ? 'Sin “Asignado a” nuevo (ubicación sin nombre o responsable sin DUI)' : '';
     x.m = scMark(code); out.push(x);
@@ -57,7 +57,8 @@ MODS.scorr = {
       <div class="field"><span class="lbl">Tipo</span><select data-ch="scT">${[['', 'Todos'], ['Conservado', '🔒 Conservados'], ['Reasignado', '↺ Reasignados']].map(([v, t]) => `<option value="${v}"${s.t === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="field"><span class="lbl">Estado</span><select data-ch="scS">${[['', 'Todos'], ['pend', 'Pendientes'], ['prob', 'Con problema'], ['EXITOSO', 'Corregidos'], ['REVISAR', 'Revisar'], ['FALLIDO', 'Fallidos'], ['NO ENCONTRADO', 'No encontrados'], ['SIN CAMBIO', 'Sin cambio']].map(([v, t]) => `<option value="${v}"${s.st === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
       <div class="field" style="flex:1;min-width:200px"><span class="lbl">Buscar</span><input type="search" data-in="scQ" value="${esc(s.q)}" placeholder="Código, ubicación, asignado a, descripción…"></div>
-      <span class="hint" style="align-self:flex-end">${fmtN(L.length)} bienes</span></div></div>
+      <span class="hint" style="align-self:flex-end">${fmtN(L.length)} bienes</span></div>
+      <div class="row" style="margin-top:8px;align-items:flex-end"><div class="field" style="flex:1;min-width:240px"><span class="lbl">📝 Nota para todos los bienes que muestra la lista (sale en la columna Observacion del Excel)</span><input type="text" id="scNotaAll" maxlength="600" placeholder="Ej.: Calidad y ubicación actualizadas según conteo físico 2026"></div><button class="btn sm" type="button" data-act="scNotaAll">Aplicar a los ${fmtN(L.length)} mostrados</button></div></div>
     <div id="scT">${this.table(L)}</div>`;
   },
   table(L) {
@@ -66,10 +67,17 @@ MODS.scorr = {
     ${L.slice(0, s.lim).map(x => `<tr class="click" data-act="finv" data-code="${esc(x.code)}"><td class="code">${esc(x.code)}</td><td>${x.tipo === 'Conservado' ? '<span class="chip ok">🔒 Conserv.</span>' : '<span class="chip in">↺ Reasig.</span>'}</td>
       <td>${esc(x.asigAct || '—')} → <b>${esc(x.asig || '—')}</b></td>
       <td class="hint">${x.tipo === 'Reasignado' ? `${esc(x.descAct)} → <b>${esc(x.desc)}</b><br>${esc([x.cal, x.marca, x.modelo, x.serie].filter(Boolean).join(' · '))}` : ''}</td>
-      <td class="hint">${esc(x.obs)}</td>
+      <td style="min-width:200px"><input type="text" maxlength="600" value="${esc(x.nota)}" placeholder="${esc(x.auto || 'Nota: por qué cambia…')}" data-ch="scNota" data-k="${esc(x.code)}" style="width:100%"></td>
       <td>${scChip(x)}</td><td class="hint">${esc((x.m && x.m.det) || x.falta || '')}${x.m && x.m.f ? `<br>${esc(x.m.f)}` : ''}</td></tr>`).join('')}
     </tbody></table>${L.length > s.lim ? `<div class="more"><button class="btn sm" data-act="scMore" type="button">Mostrar más (de ${fmtN(L.length)})</button></div>` : ''}</div>`;
   }
+};
+function scSetNota(code, v) { const k = 'i:sc:' + code, d = Object.assign({}, cgD().bien[k] || {}); if (v) d.obs = v; else delete d.obs; cgPut('bien', k, Object.keys(d).length ? d : null); }
+INP.scNota = el => { scSetNota(el.dataset.k, el.value.trim()); scAll.R = null; };
+ACT.scNotaAll = () => {
+  const v = ($('#scNotaAll').value || '').trim(), L = scFiltra(scAll()); if (!v) { toast('Escriba la nota primero', true); return; } if (!L.length) return;
+  if (!confirm(`Poner esta nota a ${L.length} bienes (reemplaza la nota que ya tengan)?`)) return;
+  L.forEach(x => scSetNota(x.code, v)); scAll.R = null; render(); toast(`Nota puesta a ${fmtN(L.length)} bienes`);
 };
 INP.scT = el => { UI.scorr.t = el.value; UI.scorr.lim = 300; render(); };
 INP.scS = el => { UI.scorr.st = el.value; UI.scorr.lim = 300; render(); };
