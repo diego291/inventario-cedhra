@@ -28,6 +28,10 @@
 [hidden]{display:none!important}
 .rt-dg{margin:8px 0}.rt-dg>summary{cursor:pointer;list-style:none;padding:10px 12px;border-radius:10px;background:var(--card2,#ffffff0d);display:flex;gap:6px;align-items:center;font-size:14px}.rt-dg>summary::-webkit-details-marker{display:none}.rt-dg>summary::before{content:'▸';transition:transform .15s}.rt-dg[open]>summary::before{transform:rotate(90deg)}.rt-dg[open]>summary{margin-bottom:8px}
 .rt-pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:10px}.rt-ph{position:relative;display:flex;flex-direction:column;gap:2px}.rt-ph img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#0003}.rt-ph small{font-size:11px;color:var(--muted)}.rt-x{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:13px;cursor:pointer}
+.eqtabs{display:flex;gap:4px;border-bottom:1px solid var(--line,#26334D);margin-bottom:12px;overflow-x:auto}.eqtabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);font:inherit;font-weight:600;padding:9px 12px;cursor:pointer;white-space:nowrap}.eqtabs button.on{color:var(--fg);border-bottom-color:#E08A2E}.eqtabs .tbadge{margin-left:5px}
+.eqalert{border-color:#E0A100!important;background:#FFF4D6!important;color:#3d2e00}.eqalert .hint{color:#7a5f10}.eqbar{flex-wrap:wrap;gap:8px;margin:8px 0}.eqbar input{flex:1;min-width:180px}.eqroles{display:flex;gap:6px;flex-wrap:wrap}
+.eqh,.eqr{display:grid;grid-template-columns:14px minmax(120px,1.6fr) 104px 52px minmax(90px,1fr) minmax(90px,1fr) 16px;gap:10px;align-items:center;padding:9px 8px}.eqh{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;border-bottom:1px solid var(--line,#26334D)}.eqr{cursor:pointer;border-bottom:1px solid #ffffff10}.eqrow.open>.eqr{background:#ffffff0d}.eqrow.off .nm b{opacity:.6}.eqrow .dot{width:9px;height:9px;border-radius:50%;background:#55627C}.eqrow .dot.g{background:#46C27B}.eqrow .dot.r{background:#E05555}.eqrow .dot.y{background:#E0A100}.eqx{padding:10px 10px 14px 32px;background:#ffffff08;display:flex;flex-direction:column;gap:10px}
+@media(max-width:640px){.eqh,.eqr{grid-template-columns:14px 1fr 96px 44px 14px}.c-a,.c-u{display:none}.eqx{padding-left:12px}}
 body.rotor #refUse,body.rotor #refLoc,body.rotor [data-use],body.rotor #sgFab{display:none!important}
 body{background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.45}
 .mono,code{font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace}
@@ -537,44 +541,63 @@ input.ocr-fill{border-color:var(--ok)!important;box-shadow:0 0 0 2px var(--ok-bg
 
   <!-- ===== AVANCE ===== -->
   <section class="tab" id="tab-equipo" hidden>
-    <div class="card" id="eqReqCard" hidden>
-      <div class="sec-h"><h2>Solicitudes de dispositivo</h2><span class="meta">Alguien intentó entrar con su código desde otro aparato</span></div>
-      <div class="items" id="eqReqs"></div>
+    <div class="eqtabs" id="eqTabs">
+      <button type="button" data-eqt="personas" class="on">Personas</button>
+      <button type="button" data-eqt="disp">Dispositivos<span class="tbadge" id="eqBadge2" hidden></span></button>
+      <button type="button" data-eqt="jornada">Jornada</button>
+      <button type="button" data-eqt="elim">Eliminados</button>
+      <button type="button" data-eqt="log">Registro</button>
     </div>
-    <div class="card">
-      <div class="sec-h"><h2>Jornada</h2><span class="meta" id="eqJorMeta"></span></div>
-      <div class="row">
-        <button type="button" class="btn danger" id="btnFin">Terminar jornada</button>
-        <span class="spacer"></span>
-        <label class="row hint">Iniciar hasta <input type="time" id="inHasta" value="17:00" style="width:auto;min-height:38px"></label>
-        <button type="button" class="btn primary" id="btnIni">Iniciar jornada</button>
-      </div>
-      <p class="hint" style="margin:0">“Terminar” desactiva a todos los contadores de una vez. “Iniciar” los activa hasta la hora indicada (deje la hora vacía para no poner límite). Supervisores y administradores no se afectan.</p>
-    </div>
-    <div class="card">
-      <div class="sec-h"><h2>Personas</h2><span class="meta" id="eqMeta"></span><span class="spacer"></span><label class="chk hint"><input type="checkbox" id="eqBajas"> Mostrar dadas de baja</label></div>
-      <div class="items" id="eqUsers"></div>
-      <details class="more" id="eqAdd">
-        <summary>＋ Agregar persona</summary>
-        <div style="display:flex;flex-direction:column;gap:10px">
-          <div class="grid3">
-            <label class="f"><span>Nombre completo</span><input type="text" id="nuNombre" placeholder="Nombre y apellido"></label>
-            <label class="f"><span>Rol</span><select id="nuRol"><option>Contador</option><option>Rotulador</option><option>Supervisor</option><option>Administrador</option></select></label>
-            <label class="f"><span>Dispositivos permitidos</span><input type="number" id="nuMax" min="1" max="10" value="1"></label>
+    <div id="eqP-personas">
+      <div class="card eqalert" id="eqAlert" hidden><div class="row"><b>📱 <span id="eqAlertTx"></span></b><span class="hint">Alguien intentó entrar desde otro aparato</span><span class="spacer"></span><button type="button" class="btn sm primary" data-eqt="disp">Revisar</button></div></div>
+      <div class="card">
+        <div class="sec-h"><h2>Personas</h2><span class="meta" id="eqMeta"></span><span class="spacer"></span><label class="chk hint"><input type="checkbox" id="eqBajas"> Mostrar dadas de baja</label></div>
+        <div class="row eqbar"><input type="search" id="eqQ" placeholder="Buscar persona…"><div class="eqroles" id="eqRoles"></div></div>
+        <div class="eqlist" id="eqUsers"></div>
+        <details class="more" id="eqAdd">
+          <summary>＋ Agregar persona</summary>
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <div class="grid3">
+              <label class="f"><span>Nombre completo</span><input type="text" id="nuNombre" placeholder="Nombre y apellido"></label>
+              <label class="f"><span>Rol</span><select id="nuRol"><option>Contador</option><option>Rotulador</option><option>Supervisor</option><option>Administrador</option></select></label>
+              <label class="f"><span>Dispositivos permitidos</span><input type="number" id="nuMax" min="1" max="10" value="1"></label>
+            </div>
+            <label class="f"><span>Acceso válido hasta (opcional)</span><input type="datetime-local" id="nuVence"></label>
+            <div class="row"><button type="button" class="btn primary" id="btnNu">Agregar y generar código</button><span class="hint" id="nuMsg"></span></div>
           </div>
-          <label class="f"><span>Acceso válido hasta (opcional)</span><input type="datetime-local" id="nuVence"></label>
-          <div class="row"><button type="button" class="btn primary" id="btnNu">Agregar y generar código</button><span class="hint" id="nuMsg"></span></div>
+        </details>
+      </div>
+    </div>
+    <div id="eqP-disp" hidden>
+      <div class="card" id="eqReqCard">
+        <div class="sec-h"><h2>Solicitudes de dispositivo</h2><span class="meta">Alguien intentó entrar con su código desde otro aparato</span></div>
+        <div class="items" id="eqReqs"></div>
+      </div>
+    </div>
+    <div id="eqP-jornada" hidden>
+      <div class="card">
+        <div class="sec-h"><h2>Jornada</h2><span class="meta" id="eqJorMeta"></span></div>
+        <div class="row">
+          <button type="button" class="btn danger" id="btnFin">Terminar jornada</button>
+          <span class="spacer"></span>
+          <label class="row hint">Iniciar hasta <input type="time" id="inHasta" value="17:00" style="width:auto;min-height:38px"></label>
+          <button type="button" class="btn primary" id="btnIni">Iniciar jornada</button>
         </div>
-      </details>
+        <p class="hint" style="margin:0">“Terminar” desactiva a todos los contadores de una vez. “Iniciar” los activa hasta la hora indicada (deje la hora vacía para no poner límite). Supervisores, administradores y rotuladores no se afectan.</p>
+      </div>
     </div>
-    <div class="card">
-      <div class="sec-h"><h2>Registros eliminados</h2><span class="meta">Nada se borra de la hoja: aquí se restauran</span></div>
-      <div class="items" id="eqDel"></div>
+    <div id="eqP-elim" hidden>
+      <div class="card">
+        <div class="sec-h"><h2>Registros eliminados</h2><span class="meta">Nada se borra de la hoja: aquí se restauran</span></div>
+        <div class="items" id="eqDel"></div>
+      </div>
     </div>
-    <div class="card">
-      <div class="sec-h"><h2>Bitácora</h2><span class="meta">Últimas 200 acciones</span></div>
-      <input type="search" id="eqLogQ" placeholder="Filtrar por persona, acción, ubicación…">
-      <div class="loglist" id="eqLog"></div>
+    <div id="eqP-log" hidden>
+      <div class="card">
+        <div class="sec-h"><h2>Bitácora</h2><span class="meta">Últimas 200 acciones</span></div>
+        <input type="search" id="eqLogQ" placeholder="Filtrar por persona, acción, ubicación…">
+        <div class="loglist" id="eqLog"></div>
+      </div>
     </div>
   </section>
 

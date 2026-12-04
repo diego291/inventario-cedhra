@@ -1578,22 +1578,31 @@ function showCode(nombre, code, self){
   $('#modal').hidden=false;
   $('#copyCode').onclick=()=>{ const t=code; (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast('Código copiado')).catch(()=>{ const r=document.createRange(); r.selectNodeContents($('#codeTxt')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); toast('Seleccionado: cópielo con Copiar'); }); };
 }
+const EQ={tab:'personas',rol:'',q:'',open:''};
+function eqTab(t){ if(t) EQ.tab=t; $$('#eqTabs [data-eqt]').forEach(b=>b.classList.toggle('on',b.dataset.eqt===EQ.tab)); ['personas','disp','jornada','elim','log'].forEach(x=>{ const el=$('#eqP-'+x); if(el) el.hidden=x!==EQ.tab; }); }
 function renderEquipo(){
+  eqTab();
   if(!ADM){ $('#eqUsers').innerHTML='<div class="empty">Cargando…</div>'; return; }
   const U=ADM.users||[], reqs=[]; U.forEach(u=>(u.reqs||[]).forEach(d=>reqs.push({u,d})));
   const bd=$('#eqBadge'); bd.hidden=!reqs.length; bd.textContent=reqs.length;
-  $('#eqReqCard').hidden=!reqs.length;
   $('#eqReqs').innerHTML=reqs.map(({u,d})=>`<div class="dev"><b>${esc(u.nombre)}</b><span>${esc(d.n)} · ${fdt(d.t)}</span><span class="spacer"></span><button type="button" class="btn sm primary" data-dev="aprobar" data-id="${esc(u.id)}" data-d="${esc(d.id)}">Aprobar</button><button type="button" class="btn sm danger" data-dev="rechazar" data-id="${esc(u.id)}" data-d="${esc(d.id)}">Rechazar</button></div>`).join('');
+  if(!reqs.length) $('#eqReqs').innerHTML='<div class="empty">No hay solicitudes de dispositivo pendientes.</div>';
+  const b2=$('#eqBadge2'); b2.hidden=!reqs.length; b2.textContent=reqs.length;
+  const al=$('#eqAlert'); al.hidden=!reqs.length||EQ.tab!=='personas'; $('#eqAlertTx').textContent=reqs.length+(reqs.length===1?' solicitud de dispositivo':' solicitudes de dispositivo');
   const cont=U.filter(u=>u.rol==='Contador'&&u.estado!=='Baja'), act=cont.filter(u=>u.estado==='Activo').length;
   $('#eqJorMeta').textContent=`${act} de ${cont.length} contadores activos`;
-  const showB=$('#eqBajas').checked, L=U.filter(u=>showB||u.estado!=='Baja').sort((a,b)=>(a.estado==='Baja')-(b.estado==='Baja')||(ROLEORD[b.rol]-ROLEORD[a.rol])||a.nombre.localeCompare(b.nombre));
+  const showB=$('#eqBajas').checked, base=U.filter(u=>showB||u.estado!=='Baja');
+  const RL=[['','Todos',()=>true],['Contador','Contadores',u=>u.rol==='Contador'],['Rotulador','Rotuladores',u=>u.rol==='Rotulador'],['Supervisor','Supervisores',u=>u.rol==='Supervisor'],['Administrador','Admin',u=>u.rol==='Administrador']];
+  $('#eqRoles').innerHTML=RL.map(([k,t,f])=>`<button type="button" class="btn sm${EQ.rol===k?' primary':''}" data-eqrol="${k}">${t} <b>${base.filter(f).length}</b></button>`).join('');
+  const pq=norm(EQ.q), L=base.filter(u=>(!EQ.rol||u.rol===EQ.rol)&&(!pq||norm(u.nombre).includes(pq))).sort((a,b)=>(a.estado==='Baja')-(b.estado==='Baja')||(ROLEORD[b.rol]-ROLEORD[a.rol])||a.nombre.localeCompare(b.nombre));
   $('#eqMeta').textContent=`${U.filter(u=>u.estado==='Activo').length} activas · ${U.filter(u=>u.estado==='Inactivo').length} inactivas`;
-  $('#eqUsers').innerHTML=L.map(u=>{
-    const vencido=u.vence&&Date.now()>u.vence, me=ME&&u.id===ME.id;
-    const st=u.estado==='Baja'?'<span class="chip mut">Dada de baja</span>':u.estado!=='Activo'?'<span class="chip bad">Inactivo</span>':vencido?'<span class="chip warn">Acceso vencido</span>':'<span class="chip ok">Activo</span>';
-    if(u.estado==='Baja') return `<div class="ucard off"><div class="top"><b>${esc(u.nombre)}</b><span class="chip mut">${esc(u.rol)}</span>${st}</div></div>`;
-    return `<div class="ucard${u.estado!=='Activo'?' off':''}" data-uid="${esc(u.id)}">
-      <div class="top"><b>${esc(u.nombre)}</b>${me?'<span class="chip info">Usted</span>':''}${st}<span class="spacer"></span><span class="hint">Último ingreso: ${u.ultimo?fdt(u.ultimo):'nunca'}</span></div>
+  $('#eqUsers').innerHTML=(L.length?`<div class="eqh"><span></span><span>Nombre</span><span>Rol</span><span class="c-d">Disp.</span><span class="c-a">Acceso hasta</span><span class="c-u">Último ingreso</span><span></span></div>`:'')+L.map(u=>{
+    const vencido=u.vence&&Date.now()>u.vence, me=ME&&u.id===ME.id, open=EQ.open===u.id&&u.estado!=='Baja';
+    const dot=u.estado==='Baja'?'m':u.estado!=='Activo'?'r':vencido?'y':'g';
+    const acc=u.estado==='Baja'?'':vencido?'<span class="chip warn">vencido</span>':u.vence?fdt(u.vence):'sin vencimiento';
+    const head=`<div class="eqr" data-eqx="${esc(u.id)}"><span class="dot ${dot}"></span><span class="nm"><b>${esc(u.nombre)}</b>${me?' <span class="chip info">Usted</span>':''}${u.estado==='Baja'?' <span class="chip mut">Baja</span>':u.estado!=='Activo'?' <span class="chip bad">Inactivo</span>':''}</span><span><span class="chip mut">${esc(u.rol)}</span></span><span class="c-d">${(u.devs||[]).length} / ${u.max}</span><span class="c-a hint">${acc}</span><span class="c-u hint">${u.ultimo?fdt(u.ultimo):'nunca'}</span><span class="ch">${u.estado==='Baja'?'':open?'▾':'▸'}</span></div>`;
+    if(!open) return `<div class="eqrow${u.estado!=='Activo'?' off':''}" data-uid="${esc(u.id)}">${head}</div>`;
+    return `<div class="eqrow open${u.estado!=='Activo'?' off':''}" data-uid="${esc(u.id)}">${head}<div class="eqx">
       <div class="grid3">
         <label class="f"><span>Rol</span><select data-f="rol" ${me?'disabled':''}>${['Contador','Rotulador','Supervisor','Administrador'].map(r=>`<option${r===u.rol?' selected':''}>${r}</option>`).join('')}</select></label>
         <label class="f"><span>Dispositivos permitidos</span><input type="number" min="1" max="10" data-f="max" value="${u.max}"></label>
@@ -1601,13 +1610,12 @@ function renderEquipo(){
       </div>
       <div class="devs">${(u.devs||[]).length?(u.devs||[]).map(d=>`<div class="dev">📱 ${esc(d.n)} <span class="hint">desde ${fdt(d.t)}</span><span class="spacer"></span><button type="button" class="btn sm ghost" data-dev="quitar" data-id="${esc(u.id)}" data-d="${esc(d.id)}">Quitar</button></div>`).join(''):'<span class="hint">Aún no ha entrado desde ningún dispositivo.</span>'}</div>
       <div class="row">
-        <button type="button" class="btn sm" data-u="guardar">Guardar cambios</button>
+        <button type="button" class="btn sm primary" data-u="guardar">Guardar cambios</button>
         ${me?'':`<button type="button" class="btn sm ${u.estado==='Activo'?'danger':'primary'}" data-u="${u.estado==='Activo'?'desactivar':'activar'}">${u.estado==='Activo'?'Desactivar':'Activar'}</button>`}
         <button type="button" class="btn sm" data-u="codigo">Nuevo código</button>
         <span class="spacer"></span>
         ${me?'':'<button type="button" class="btn sm ghost" data-u="baja" style="color:var(--bad)">Dar de baja</button>'}
-      </div>
-    </div>`; }).join('')||'<div class="empty">No hay personas.</div>';
+      </div></div></div>`; }).join('')||'<div class="empty">No hay personas con ese filtro.</div>';
   const D=MINEDEL;
   const allDel=$('#eqDel').dataset.all==='1', DV=allDel?D:D.slice(0,8);
   $('#eqDel').innerHTML=D.length?DV.map(d=>`<div class="delrow"><span class="mono">${esc(d.blk||'¿?')}</span><span style="flex:1;min-width:0"><b>${esc(d.ubic)}</b> · ${esc(d.blk?((CAT.get(d.blk)||{}).d||''):d.desc)} · ${d.cant} u. · registró ${esc((d.cont||'').split(' ')[0])}<br><span class="hint">Eliminado: ${esc(d.del)}</span></span><button type="button" class="btn sm" data-restore="${esc(d.id)}">Restaurar</button></div>`).join('')+(D.length>8?`<button type="button" class="btn sm ghost" id="eqDelMore">${allDel?'Ver menos':'Ver los '+D.length+' eliminados'}</button>`:''):'<div class="empty">No hay registros eliminados.</div>';
@@ -1617,8 +1625,11 @@ function renderEquipo(){
 }
 const ROLEORD={Contador:1,Rotulador:1,Supervisor:2,Administrador:3};
 function wireEquipo(){
-  $('#eqBajas').onchange=renderEquipo; $('#eqLogQ').oninput=renderEquipo;
+  $('#eqBajas').onchange=renderEquipo; $('#eqLogQ').oninput=renderEquipo; $('#eqQ').oninput=e=>{ EQ.q=e.target.value; renderEquipo(); };
   $('#tab-equipo').addEventListener('click', async e=>{
+    const tb=e.target.closest('[data-eqt]'); if(tb){ eqTab(tb.dataset.eqt); renderEquipo(); return; }
+    const rb=e.target.closest('[data-eqrol]'); if(rb){ EQ.rol=rb.dataset.eqrol; renderEquipo(); return; }
+    const xr=e.target.closest('[data-eqx]'); if(xr){ EQ.open=EQ.open===xr.dataset.eqx?'':xr.dataset.eqx; renderEquipo(); return; }
     if(e.target.id==='eqDelMore'){ const el=$('#eqDel'); el.dataset.all=el.dataset.all==='1'?'':'1'; renderEquipo(); return; }
     const dv=e.target.closest('[data-dev]'); if(dv){ dv.disabled=true; await adm('api_admin_device', dv.dataset.id, dv.dataset.d, dv.dataset.dev); return; }
     const ub=e.target.closest('[data-u]'); if(!ub) return;
