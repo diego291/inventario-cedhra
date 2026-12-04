@@ -693,7 +693,7 @@ function api_g_justif(tok, code, text) {
   });
 }
 /** Decisiones de confirmación por código (descargo / eliminación con carta / conservar / reasignar) y códigos asignados a bienes sin código. */
-var DEC_OK = ['conservar', 'reasignar', 'descargo', 'eliminar', 'codigo'];
+var DEC_OK = ['conservar', 'reasignar', 'descargo', 'eliminar', 'codigo', 'alias'];
 function gDec_() { var o = {}; gRows_(GS.DEC).forEach(function (r) { var k = str_(r[0]).trim(); if (k) o[k] = { d: str_(r[1]), n: str_(r[2]), por: str_(r[3]), f: ms_(r[4]) }; }); return o; }
 function api_g_decSet(tok, list) {
   var u = auth_(tok, 'Supervisor');

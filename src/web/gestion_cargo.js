@@ -64,6 +64,7 @@ function cgLotes() {
     ord[rid] = (ord[rid] || 0) + 1;
     if (c.R !== 'NUEVO') return;
     const dd = dec['REG:' + rid + ':' + ord[rid]];
+    if (dd && dd.d === 'alias') return;   // ya cargado en SIGES con otro código (astas 1599): no se vuelve a cargar
     if (dd && dd.d === 'codigo' && dd.n) return;   // MALO sin código que usa un código sobrante (Confirmar): se da de baja por descargo, no se carga como código nuevo
     let L = by.get(rid);
     if (!L) { L = { key: 'r:' + rid, rid, row: c.row, reg: regs.get(rid) || {}, blk: c.D, ubic: c.E, catName: cgDescCat(c), es99: /99$/.test(String(c.D)), obs: /99$/.test(String(c.D)) ? cgObs(c) : '', items: [] }; L.descCat = L.obs ? L.obs.slice(0, 200) : L.catName; by.set(rid, L); lotes.push(L); }

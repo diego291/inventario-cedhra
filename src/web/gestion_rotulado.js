@@ -18,7 +18,7 @@ function rotPlanDe(u, cg) {
     if (!c.B) por = 'sin código';
     else if (c.__bad === 'dup') por = 'código repetido';
     else if (c.__bad === 'conf') por = 'código en descargo/eliminar';
-    else if (!sob && !ROT_MAPA[c.B]) {
+    else if (!sob && !ROT_MAPA[c.B] && !c.alias) {
       if (c.R === 'NUEVO') { const k = cg.get(c); if (!(k && k.code === c.B)) por = 'aún no cargado en SIGES'; else if (!(fj[c.__key] && fj[c.__key].c === c.B)) por = 'sin fijar'; }
       else if (c.R !== 'Conservado' && !(fj[c.__key] && fj[c.__key].c === c.B)) por = 'sin fijar';
     }
@@ -37,6 +37,8 @@ function rotPlanDe(u, cg) {
   groups.forEach((g, i) => { g.k = 'g' + (i + 1); g.c.sort(); if (!Object.keys(g.p).length) delete g.p; });
   return { groups, listos: groups.reduce((a, g) => a + g.c.length, 0), pend };
 }
+/** Bienes NUEVOS cuyo código en SIGES es otro (ROT_MAPA) y todavía sin decisión 'alias'. */
+const rotAstas = () => R.cod.filter(c => c.R === 'NUEVO' && ROT_MAPA[c.B] && !c.alias);
 function rotData() {
   if (rotData.R === R && rotData.D === D.dec && rotData.F === D.fij && rotData.C === D.cargo) return rotData.v;
   const cg = new Map();
@@ -74,7 +76,8 @@ MODS.rotulado = {
         <td style="white-space:nowrap"><button class="btn sm" type="button" data-act="rtPub" data-u="${esc(x.u.u)}"${p.listos ? '' : ' disabled'}>${e ? '↻ Actualizar' : '📤 Publicar'}</button> <button class="btn sm" type="button" data-act="rtPdf" data-u="${esc(x.u.u)}"${p.listos ? '' : ' disabled'} title="Guía impresa">🖨</button>${e ? ` <button class="btn sm ghost" type="button" data-act="rtDel" data-u="${esc(x.u.u)}" title="Quitar el plan y su avance">✕</button>` : ''}</td></tr>`;
     }).join('');
     if (!s.est && !s.loading) setTimeout(() => rotCargar(), 0);
-    return `<div class="row" style="gap:10px;flex-wrap:wrap">${kp('Listos para rotular', fmtN(T(x => x.plan.listos)), 'ya con código fijado y cargado en SIGES')}${kp('Pendientes', fmtN(T(x => x.plan.pend.length)), 'todavía no se pueden rotular')}${kp('Publicados', fmtN(est.length), 'aulas visibles en Captura › Rotular')}${kp('Rotulados', fmtN(hech) + ' de ' + fmtN(totP), totP ? Math.round(hech * 100 / totP) + ' % de lo publicado' : '')}</div>
+    const ast = rotAstas();
+    return `${ast.length ? `<div class="banner wa"><b>${ast.length} asta(s) con código distinto en SIGES.</b> El programa las numera ${ast.map(c => esc(c.B)).join(', ')} pero en SIGES quedaron como ${ast.map(c => esc(ROT_MAPA[c.B])).join(', ')}.<button class="btn sm dark" type="button" data-act="rtAstas">Alinear con SIGES</button></div>` : ''}<div class="row" style="gap:10px;flex-wrap:wrap">${kp('Listos para rotular', fmtN(T(x => x.plan.listos)), 'ya con código fijado y cargado en SIGES')}${kp('Pendientes', fmtN(T(x => x.plan.pend.length)), 'todavía no se pueden rotular')}${kp('Publicados', fmtN(est.length), 'aulas visibles en Captura › Rotular')}${kp('Rotulados', fmtN(hech) + ' de ' + fmtN(totP), totP ? Math.round(hech * 100 / totP) + ' % de lo publicado' : '')}</div>
     <div class="card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><div class="field" style="flex:1;min-width:200px"><input type="search" data-in="rtQ" placeholder="Buscar ubicación…" value="${esc(s.q)}"></div>${fb('', 'Todas')}${fb('pub', 'Publicadas')}${fb('sin', 'Sin publicar con códigos')}${fb('pend', 'Con pendientes')}${fb('avisos', 'Con avisos')}
       <button class="btn sm pri" type="button" data-act="rtPubTodas">📤 Publicar todas las que no tienen pendientes</button><button class="btn sm" type="button" data-act="rtRef">↻ Avance</button></div>
       ${s.err ? `<div class="banner bad">${esc(s.err)}</div>` : ''}
@@ -109,6 +112,9 @@ function rotGuia(us) {
   }).join('');
 }
 Object.assign(ACT, {
+  rtAstas: b => { const L = rotAstas(); if (!L.length) return;
+    confirmModal(`¿Usar en el programa los códigos de SIGES para ${L.length} asta(s)? ${L.map(c => esc(c.B) + ' → ' + esc(ROT_MAPA[c.B])).join(' · ')}. Dejan de salir en el cargo masivo y en las guías llevan el código de SIGES.`, 'Alinear', async () => {
+      try { const r = await api('api_g_decSet', L.map(c => ({ k: c.__key || c.key, d: 'alias', n: ROT_MAPA[c.B] }))); D.dec = r.dec; recompute(); render(); toast(`${L.length} asta(s) alineadas con SIGES`); } catch (e) { toast(errMsg(e), true); } }); },
   rtF: b => { UI.rot.f = UI.rot.f === b.dataset.k ? '' : b.dataset.k; render(); },
   rtRef: async b => { b.disabled = true; await rotCargar(true); toast('Avance actualizado'); },
   rtPub: b => rotPublicar([b.dataset.u], b),

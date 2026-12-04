@@ -276,6 +276,11 @@ var Motor = (function () {
         Object.keys(byRow).forEach(function (j) { var A = byRow[j], rr = A[0].row; rr.M = A[0].B; rr.N = A[A.length - 1].B; });
       });
     }
+    /* (extensión de la app) ALIAS: un bien NUEVO ya cargado en SIGES con otro código (decisión 'alias' en Confirmar/Rotulado). Sin decisiones no cambia nada. */
+    var aliasIn = input.alias || {};
+    if (Object.keys(aliasIn).length) {
+      var idA = {}; cod.forEach(function (c) { var rr = c.row, id = rr.id !== null && rr.id !== undefined && rr.id !== '' ? String(rr.id) : 'x' + rr.ROW; idA[id] = (idA[id] || 0) + 1; var k = 'REG:' + id + ':' + idA[id]; if (aliasIn[k] && c.R === 'NUEVO') { c.B = aliasIn[k]; c.alias = true; } });
+    }
     var codByCode = {}; cod.forEach(function (c, i) { if (!(U(c.B) in codByCode)) codByCode[U(c.B)] = i; });
 
     /* ---------- INVENTARIO_ANTERIOR: estado del código ---------- */
@@ -514,6 +519,7 @@ var Motor = (function () {
   function fromApp(base, regs, locs, dec, fijos) {
     locs = locs || [];
     var rel = {}, excl = {}, cons = {};
+    var alias = {}; Object.keys(dec || {}).forEach(function (k) { var x = dec[k]; if (x && x.d === 'alias' && /^REG:/.test(k) && /^\d{5}-\d{4}-\d{4}$/.test(U(S(x.n)))) alias[k] = U(S(x.n)); });   // (extensión de la app) bien cuyo código en SIGES es otro (p. ej. astas 1501 → 1599)
     var fij = {}; Object.keys(fijos || {}).forEach(function (k) { var v = fijos[k]; v = v && typeof v === 'object' ? v.c : v; if (v) fij[k] = v; });
     Object.keys(dec || {}).forEach(function (k) { var d = dec[k] && dec[k].d; if (!/^\d{5}-\d{4}-\d{4}$/.test(k)) return; if (d === 'reasignar') rel[U(k)] = 1; else if (d === 'descargo' || d === 'eliminar') excl[U(k)] = 1; else if (d === 'conservar') cons[U(k)] = 1; });
     var lista = locs.filter(function (l) { return !l.nueva; }).concat(locs.filter(function (l) { return l.nueva; }));
@@ -536,7 +542,7 @@ var Motor = (function () {
       };
     });
     var ubic = lista.map(function (l) { return { n: trim(l.n), tipo: S(l.t), edif: S(l.z), resp: S(l.r), activa: (l.a === false || l.a === 'No') ? 'No' : 'Sí' }; });
-    return { fij: fij, rel: rel, excl: excl, cons: cons, cfg: base.cfg || {}, ubic: ubic, consBlq: base.consBlq || [], rc: base.rc || [], np: base.np || [], no99: S((base.cfg || {}).reciclar99) !== 'Sí', cat: base.cat || [], rubros: base.rubros || [], eq: base.eq || [], inv: (base.inv || []).concat((base.extra || []).map(function (x) {
+    return { fij: fij, alias: alias, rel: rel, excl: excl, cons: cons, cfg: base.cfg || {}, ubic: ubic, consBlq: base.consBlq || [], rc: base.rc || [], np: base.np || [], no99: S((base.cfg || {}).reciclar99) !== 'Sí', cat: base.cat || [], rubros: base.rubros || [], eq: base.eq || [], inv: (base.inv || []).concat((base.extra || []).map(function (x) {
       var c = S(x.code).toUpperCase();
       return { code: c, inst: c.slice(0, 5), blk: c.slice(6, 10), correl: Nn(c.slice(11)), desc: catD[c.slice(6, 10)] || '', marca: '', modelo: '', serie: S(x.serie),
         fecha: S(x.fecha).slice(0, 10), valor: Nn(x.valor), calidad: '', asig: S(x.ubic), manual: 'Sí', reqU: S(x.ubic), extra: true };
