@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.44.3';
+var NUCLEO_VERSION = '9.45.0';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -2525,7 +2525,7 @@ function api_g_fijarQuitar(tok, keys) {
  * Reglas: un código solo lo recibe una persona a la vez (reserva con candado de documento, vence a las 3 horas);
  * quien rotula ve únicamente sus códigos, así dos personas en la misma aula nunca repiten un número.
  * ====================================================================== */
-var ROT_RESERVA_MS = 3 * 3600 * 1000, ROT_TRAMO = 10, ROT_REV = 'REV:ESTADO';
+var ROT_RESERVA_MS = 3 * 3600 * 1000, ROT_TRAMO = 10, ROT_REV = 'REV:ESTADO', ROT_NOTA = 'AUL:NOTA';
 function rotPlanFila_(ubic) {
   // se busca primero en la columna de nombres y solo se lee la fila encontrada (cada fila trae todo el plan del aula: leer todas era lo más lento)
   var k = norm_(ubic), sh = gSheet_(GS.ROP), last = sh.getLastRow(), n = G_HEAD[GS.ROP].length;
@@ -2606,14 +2606,15 @@ function rotEstado_(u, conQuien) {
     A.forEach(function (a) { if (codes[a.c]) map[a.c] = a; });
     var hechos = 0, act = {}, notas = [];
     Object.keys(map).forEach(function (c) { var a = map[c]; if (a.e === 'escrito' || a.e === 'verificado') { hechos++; } else if (a.e === 'reservado' && now - a.t < ROT_RESERVA_MS) act[a.p] = (act[a.p] || 0) + 1; });
-    var rev = null, ayu = [], nf = 0;
+    var rev = null, ayu = [], nf = 0, an = '';
     A.forEach(function (a) {
-      if (a.c.indexOf('FOT:') === 0) { if (a.e === 'foto') nf++; }
+      if (a.c === ROT_NOTA) { if (a.e === 'nota') an = a.n; }
+      else if (a.c.indexOf('FOT:') === 0) { if (a.e === 'foto') nf++; }
       else if (a.c.indexOf('GRP:') === 0) notas.push({ k: a.c.split(':')[1], e: a.e, p: a.p, t: a.t, n: a.n });
       else if (a.c === ROT_REV && (a.e === 'revision' || a.e === 'completada' || a.e === 'devuelta')) rev = { e: a.e, p: a.p, pid: a.pid, t: a.t, n: a.n };
       else if (a.c.indexOf('AYU:') === 0 && a.e === 'ayuda' && (u.lvl >= 2 || a.pid === u.id)) ayu.push({ id: a.c, p: a.p, pid: a.pid, t: a.t, n: a.n });
     });
-    return { u: str_(r[0]), z: lm[k] ? lm[k].z : '', tp: lm[k] ? lm[k].t : '', t: ms_(r[1]), por: str_(r[2]), n: tot, hechos: hechos, activos: Object.keys(act).map(function (p) { return { p: p, n: act[p] }; }), notas: u.lvl >= 2 ? notas : notas.length, rev: rev, ayu: ayu, nf: nf };
+    return { u: str_(r[0]), z: lm[k] ? lm[k].z : '', tp: lm[k] ? lm[k].t : '', t: ms_(r[1]), por: str_(r[2]), n: tot, hechos: hechos, activos: Object.keys(act).map(function (p) { return { p: p, n: act[p] }; }), notas: u.lvl >= 2 ? notas : notas.length, rev: rev, ayu: ayu, nf: nf, an: an };
   });
   var res = { ubics: out, now: now, yo: u.id };
   if (u.lvl >= 2) res.pend = out.reduce(function (n, x) { return n + (x.rev && x.rev.e === 'revision' ? 1 : 0) + x.ayu.length; }, 0);
@@ -2688,11 +2689,23 @@ function rotAvisar_(clave, asunto, cuerpo) {
     MailApp.sendEmail(to, '[Inventario] ' + asunto, cuerpo + '\n\nAbra Gestión › Rotulado en físico: https://diego291.github.io/inventario-cedhra/?gestion');
   } catch (e) {}
 }
+/** Gestión: nota del aula para quienes rotulan (se les muestra al abrirla). Texto vacío = quitar la nota. */
+function api_g_rotNotaAula(tok, ubic, texto) {
+  var u = auth_(tok, 'Supervisor');
+  texto = String(texto || '').trim().slice(0, 500);
+  return withLock_(function () {
+    if (!rotPlanFila_(ubic)) throw valErr_('Esa ubicación no tiene plan de rotulado.');
+    rotUpsert_([[ubic, ROT_NOTA, texto ? 'nota' : 'libre', u.id, u.nombre, Date.now(), texto]]);
+    log_(u, 'Rotulado: nota del aula', '', ubic + (texto ? ' · ' + texto : ' · (quitada)'), u.dev);
+    return { ok: true, an: texto };
+  });
+}
+
 /** Quien rotula pide revisión al terminar la ubicación; el encargado la completa o la devuelve. accion: solicitar | cancelar | completar | devolver | reabrir. */
-function api_rot_revision(tok, ubic, accion, nota) {
+function api_rot_revision(tok, ubic, accion, nota, forzar) {
   var u = auth_(tok), sup = u.lvl >= 2;
-  if (['solicitar', 'cancelar', 'completar', 'devolver', 'reabrir'].indexOf(accion) < 0) throw valErr_('Acción no válida.');
-  if (!sup && (accion === 'completar' || accion === 'devolver' || accion === 'reabrir')) throw valErr_('Solo el encargado puede revisar la ubicación.');
+  if (['solicitar', 'cancelar', 'completar', 'devolver', 'reabrir', 'cerrar'].indexOf(accion) < 0) throw valErr_('Acción no válida.');
+  if (!sup && (accion === 'completar' || accion === 'devolver' || accion === 'reabrir' || accion === 'cerrar')) throw valErr_('Solo el encargado puede revisar la ubicación.');
   nota = String(nota || '').trim().slice(0, 200);
   if (accion === 'devolver' && !nota) throw valErr_('Escriba qué hay que corregir.');
   var r = withLock_(function () {
@@ -2714,6 +2727,10 @@ function api_rot_revision(tok, ubic, accion, nota) {
       e = 'libre';
     } else if (accion === 'completar') {
       if (ce !== 'revision') throw valErr_('Esta ubicación no está en revisión.');
+      e = 'completada';
+    } else if (accion === 'cerrar') {   // el encargado cierra el aula cuando quiera (haya o no pedido revisión)
+      if (ce === 'completada') throw valErr_('Esta ubicación ya está cerrada.');
+      if (hechos < tot && forzar !== true) throw valErr_('Todavía faltan ' + (tot - hechos) + ' códigos por marcar.');
       e = 'completada';
     } else if (accion === 'devolver') {
       if (ce !== 'revision') throw valErr_('Esta ubicación no está en revisión.');
@@ -2776,16 +2793,17 @@ function api_rot_ubic(tok, ubic) {
 }
 function rotUbicDatos_(u, f) {
   var ubic = str_(f.r[0]);
-  var now = Date.now(), k = norm_(ubic), av = {}, notas = [], rev = null, ayu = [], fotos = [];
+  var now = Date.now(), k = norm_(ubic), av = {}, notas = [], rev = null, ayu = [], fotos = [], an = null;
   rotAvRows_().forEach(function (a) {
     if (norm_(a.u) !== k) return;
+    if (a.c === ROT_NOTA) { if (a.e === 'nota' && a.n) an = { t: a.n, p: a.p, ms: a.t }; return; }
     if (a.c.indexOf('FOT:') === 0) { if (a.e === 'foto') fotos.push({ id: a.c.slice(4), n: a.n, p: a.p, pid: a.pid, t: a.t }); return; }
     if (a.c.indexOf('GRP:') === 0) { notas.push({ k: a.c.split(':')[1], e: a.e, p: a.p, t: a.t, n: a.n }); return; }
     if (a.c === ROT_REV) { if (a.e === 'revision' || a.e === 'completada' || a.e === 'devuelta') rev = { e: a.e, p: a.p, pid: a.pid, t: a.t, n: a.n }; return; }
     if (a.c.indexOf('AYU:') === 0) { if (a.e === 'ayuda' && (u.lvl >= 2 || a.pid === u.id)) ayu.push({ id: a.c, p: a.p, t: a.t, n: a.n }); return; }
     if (rotVivo_(a, now)) av[a.c] = { e: a.e, pid: a.pid, p: a.p, t: a.t };
   });
-  return { u: str_(f.r[0]), t: ms_(f.r[1]), groups: rotGrupos_(f.r), av: av, notas: notas, rev: rev, ayu: ayu, fotos: fotos.sort(function (x, y) { return x.t - y.t; }), sup: u.lvl >= 2, yo: u.id, now: now };
+  return { u: str_(f.r[0]), t: ms_(f.r[1]), groups: rotGrupos_(f.r), av: av, notas: notas, rev: rev, ayu: ayu, fotos: fotos.sort(function (x, y) { return x.t - y.t; }), an: an, sup: u.lvl >= 2, yo: u.id, now: now };
 }
 /** Escribe o actualiza filas de avance (clave ubicación + código). items = [[ubic, código, estado, pid, persona, ms, nota]]. Llamar dentro del candado. */
 function rotUpsert_(items) {

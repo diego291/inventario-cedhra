@@ -1209,7 +1209,7 @@ function rotRender(){
     box.innerHTML=`<div class="sec-h"><h2>Rotular: escribir los códigos</h2><button class="btn" id="rotRef" type="button" style="margin-left:auto;min-height:36px">↻ Actualizar</button></div>
       <p class="hint" style="margin:0">Elija el aula. Cada persona toma su tramo de códigos y nadie más lo recibe, así no se repiten números aunque haya dos personas en la misma aula.</p>`+
       (L.length?rotAgrupa(L).map(({x,i,h})=>{ const pc=x.n?Math.round(x.hechos*100/x.n):0, en=(x.activos||[]).map(a=>esc(a.p.split(' ')[0])+' ('+a.n+')').join(', ');
-        return (h||'')+`<button class="rt-u" data-u="${i}" type="button"><div class="rt-top"><b>${esc(x.u)}</b><span class="hint">${x.hechos} de ${x.n} códigos${x.rev&&x.rev.e==='completada'?' · ✓ revisada':x.rev&&x.rev.e==='revision'?' · ⏳ en revisión':x.rev&&x.rev.e==='devuelta'?' · ↩ devuelta':x.hechos>=x.n?' · ✓ completa':''}${x.nf?' · 📷 '+x.nf:''}</span></div><div class="prog"><div style="width:${pc}%"></div></div>${en?`<span class="hint">En curso: ${en}</span>`:''}</button>`; }).join('')+'</details>':'<div class="empty">Todavía no hay aulas publicadas para rotular. El encargado debe publicarlas desde Gestión › Rotulado.</div>');
+        return (h||'')+`<button class="rt-u" data-u="${i}" type="button"><div class="rt-top"><b>${esc(x.u)}</b><span class="hint">${x.hechos} de ${x.n} códigos${x.rev&&x.rev.e==='completada'?' · 🔒 cerrada':x.rev&&x.rev.e==='revision'?' · ⏳ en revisión':x.rev&&x.rev.e==='devuelta'?' · ↩ devuelta':x.hechos>=x.n?' · ✓ completa':''}${x.nf?' · 📷 '+x.nf:''}${x.an?' · 📝 nota':''}</span></div><div class="prog"><div style="width:${pc}%"></div></div>${en?`<span class="hint">En curso: ${en}</span>`:''}</button>`; }).join('')+'</details>':'<div class="empty">Todavía no hay aulas publicadas para rotular. El encargado debe publicarlas desde Gestión › Rotulado.</div>');
     $('#rotRef').onclick=()=>{ ROT.est=null; rotRender(); rotLoad(); };
     box.addEventListener('toggle',rotToggle,true);
     $$('#rotBox .rt-u').forEach(b=>b.onclick=()=>rotOpen(ROT.est.ubics[+b.dataset.u].u));
@@ -1342,12 +1342,14 @@ function rotFotoDel(id){
 /* Terminar el aula: pedir revisión (el encargado la completa o la devuelve) y pedir ayuda */
 function rotRevBox(tot,hh){
   const D=ROT.data, rv=D.rev, sup=D.sup, ay=D.ayu||[], mine=rv&&rv.pid===D.yo, h=[];
-  if(rv&&rv.e==='completada'){ h.push(`<div class="status ok">✓ Aula revisada y completada por ${esc(rv.p)} · ${rotTime(rv.t)}${rv.n?' · '+esc(rv.n):''}</div>`); if(sup) h.push('<button class="btn" data-act="rvRe" type="button">Reabrir para corregir</button>'); }
+  if(D.an&&D.an.t) h.push(`<div class="status" style="border-color:var(--warn,#E0A100);white-space:pre-wrap">📝 <b>Nota del encargado:</b> ${esc(D.an.t)}</div>`);
+  if(rv&&rv.e==='completada'){ h.push(`<div class="status ok">✓ Aula cerrada por ${esc(rv.p)} · ${rotTime(rv.t)}${rv.n?' · '+esc(rv.n):''}</div>`); if(sup) h.push('<button class="btn" data-act="rvRe" type="button">Reabrir para corregir</button>'); }
   else if(rv&&rv.e==='revision'){ h.push(`<div class="status">⏳ En revisión: la pidió ${esc(rv.p)} ${rotTime(rv.t)}${rv.n?' · '+esc(rv.n):''}</div>`);
     if(sup) h.push('<div class="row"><button class="btn primary" data-act="rvOk" type="button">✓ Dar por completada</button><button class="btn" data-act="rvDev" type="button">↩ Devolver</button></div>');
     if(sup||mine) h.push('<button class="btn" data-act="rvCan" type="button">Cancelar la solicitud</button>'); }
   else { if(rv&&rv.e==='devuelta') h.push(`<div class="status" style="border-color:var(--bad)">↩ Devuelta por ${esc(rv.p)}: ${esc(rv.n)}</div>`);
-    if(hh>=tot) h.push('<button class="btn primary" data-act="rvSol" type="button">✅ Terminé el aula: pedir revisión</button>'); }
+    if(hh>=tot) h.push('<button class="btn primary" data-act="rvSol" type="button">✅ Terminé el aula: pedir revisión</button>');
+    if(sup&&hh>=tot) h.push('<button class="btn" data-act="rvCer" type="button">🔒 Cerrar aula</button>'); }
   h.push('<button class="btn" data-act="rvAyu" type="button">🆘 Pedir ayuda</button>');
   if(ay.length) h.push('<div class="hint">Avisos de ayuda pendientes: '+ay.map(x=>esc(x.p.split(' ')[0])+(x.n?' ("'+esc(x.n)+'")':'')+' '+rotTime(x.t)).join(' · ')+'</div>');
   return `<div class="rt-rv" style="display:flex;flex-direction:column;gap:8px;margin:10px 0">${h.join('')}</div>`;
@@ -1369,6 +1371,7 @@ function rotRev(a){
     rotRevModal('Pedir revisión','El encargado revisará el aula y la dará por completada.','Algo que deba saber (opcional)',false,'Pedir revisión',t=>rotRevRun('solicitar',t,'Revisión solicitada. Se le avisó al encargado.')); }
   else if(a==='rvCan') rotRevRun('cancelar','','Solicitud cancelada').catch(e=>toast(errMsg(e)));
   else if(a==='rvRe') rotRevRun('reabrir','','Ubicación reabierta').catch(e=>toast(errMsg(e)));
+  else if(a==='rvCer') rotRevModal('Cerrar aula','Ya no se podrá modificar desde Captura (se puede reabrir).','Comentario (opcional)',false,'Cerrar aula',t=>rotRevRun('cerrar',t,'Aula cerrada'));
   else if(a==='rvOk') rotRevModal('Dar por completada','','Comentario (opcional)',false,'Dar por completada',t=>rotRevRun('completar',t,'Ubicación completada'));
   else if(a==='rvDev') rotRevModal('Devolver para corregir','','Qué hay que corregir',true,'Devolver',t=>rotRevRun('devolver',t,'Devuelta con tu comentario'));
   else if(a==='rvAyu') rotRevModal('Pedir ayuda','Le llegará un aviso al encargado.','¿Qué necesita?',false,'Pedir ayuda',async t=>{ await run('api_rot_ayuda',ROT.u,t); try{ ROT.data=await run('api_rot_ubic',ROT.u); }catch(_){} rotRender(); toast('Aviso enviado al encargado'); });
