@@ -1137,13 +1137,14 @@ function rotEstado_(u) {
     A.forEach(function (a) { if (codes[a.c]) map[a.c] = a; });
     var hechos = 0, act = {}, notas = [];
     Object.keys(map).forEach(function (c) { var a = map[c]; if (a.e === 'escrito' || a.e === 'verificado') { hechos++; } else if (a.e === 'reservado' && now - a.t < ROT_RESERVA_MS) act[a.p] = (act[a.p] || 0) + 1; });
-    var rev = null, ayu = [];
+    var rev = null, ayu = [], nf = 0;
     A.forEach(function (a) {
-      if (a.c.indexOf('GRP:') === 0) notas.push({ k: a.c.split(':')[1], e: a.e, p: a.p, t: a.t, n: a.n });
+      if (a.c.indexOf('FOT:') === 0) { if (a.e === 'foto') nf++; }
+      else if (a.c.indexOf('GRP:') === 0) notas.push({ k: a.c.split(':')[1], e: a.e, p: a.p, t: a.t, n: a.n });
       else if (a.c === ROT_REV && (a.e === 'revision' || a.e === 'completada' || a.e === 'devuelta')) rev = { e: a.e, p: a.p, pid: a.pid, t: a.t, n: a.n };
       else if (a.c.indexOf('AYU:') === 0 && a.e === 'ayuda' && (u.lvl >= 2 || a.pid === u.id)) ayu.push({ id: a.c, p: a.p, pid: a.pid, t: a.t, n: a.n });
     });
-    return { u: str_(r[0]), z: lm[k] ? lm[k].z : '', tp: lm[k] ? lm[k].t : '', t: ms_(r[1]), por: str_(r[2]), n: tot, hechos: hechos, activos: Object.keys(act).map(function (p) { return { p: p, n: act[p] }; }), notas: u.lvl >= 2 ? notas : notas.length, rev: rev, ayu: ayu };
+    return { u: str_(r[0]), z: lm[k] ? lm[k].z : '', tp: lm[k] ? lm[k].t : '', t: ms_(r[1]), por: str_(r[2]), n: tot, hechos: hechos, activos: Object.keys(act).map(function (p) { return { p: p, n: act[p] }; }), notas: u.lvl >= 2 ? notas : notas.length, rev: rev, ayu: ayu, nf: nf };
   });
   var res = { ubics: out, now: now, yo: u.id };
   if (u.lvl >= 2) res.pend = out.reduce(function (n, x) { return n + (x.rev && x.rev.e === 'revision' ? 1 : 0) + x.ayu.length; }, 0);
@@ -1168,6 +1169,37 @@ function api_g_rotQuien(tok) {
   });
   var filas = Object.keys(out).map(function (k) { return out[k]; }).sort(function (x, y) { return (y.res > 0) - (x.res > 0) || y.ult - x.ult; });
   return { now: now, filas: filas.slice(0, 400) };
+}
+/** Foto de evidencia de lo rotulado en un aula (varias por aula). Se guarda en la carpeta de fotos del conteo y se anota en el avance. */
+function api_rot_foto(tok, ubic, b64, name) {
+  var u = auth_(tok);
+  b64 = String(b64 || '').replace(/^data:image\/\w+;base64,/, '');
+  if (!b64) throw valErr_('Falta la foto.');
+  if (b64.length > 14000000) throw valErr_('La foto es demasiado grande.');
+  if (!rotPlanFila_(ubic)) throw valErr_('Esa ubicación no tiene plan de rotulado.');
+  var k = norm_(ubic);
+  if (rotAvRows_().filter(function (a) { return norm_(a.u) === k && a.c.indexOf('FOT:') === 0 && a.e === 'foto'; }).length >= 80) throw valErr_('Esta ubicación ya tiene 80 fotos de evidencia.');
+  var clean = String(name || 'rotulado.jpg').replace(/[\/\\:*?"<>|#%]+/g, '-').slice(0, 120);
+  if (!/\.jpe?g$/i.test(clean)) clean += '.jpg';
+  return withLock_(function () {
+    var folder = fotosFolder_(), n = clean;
+    while (folder.getFilesByName(n).hasNext()) n = n.replace(/(\.jpe?g)$/i, '-b$1');
+    var file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', n));
+    rotUpsert_([[ubic, 'FOT:' + file.getId(), 'foto', u.id, u.nombre, Date.now(), n]]);
+    log_(u, 'Rotulado: foto de evidencia', '', ubic + ' · ' + n, u.dev);
+    return { id: file.getId(), n: n };
+  });
+}
+/** Quita una foto de evidencia del aula (quien la tomó o el encargado). El archivo queda en Drive. */
+function api_rot_fotoDel(tok, ubic, id) {
+  var u = auth_(tok), k = norm_(ubic);
+  return withLock_(function () {
+    var a = rotAvRows_().filter(function (x) { return norm_(x.u) === k && x.c === 'FOT:' + String(id); })[0];
+    if (!a) throw valErr_('Esa foto ya no está.');
+    if (a.pid !== u.id && u.lvl < 2) throw valErr_('Solo quien tomó la foto o el encargado puede quitarla.');
+    rotUpsert_([[ubic, a.c, 'borrada', a.pid, a.p, Date.now(), a.n]]);
+    return { ok: true };
+  });
 }
 /** Avisa por correo al encargado (si lo activó en Gestión). Nunca rompe la acción: si falla el correo, se ignora. */
 function rotAvisar_(clave, asunto, cuerpo) {
@@ -1265,15 +1297,16 @@ function api_rot_estado(tok) { var u = auth_(tok); return rotEstado_(u); }
 function api_rot_ubic(tok, ubic) {
   var u = auth_(tok), f = rotPlanFila_(ubic);
   if (!f) throw valErr_('Esa ubicación no tiene plan de rotulado. Pida al encargado que lo publique.');
-  var now = Date.now(), k = norm_(ubic), av = {}, notas = [], rev = null, ayu = [];
+  var now = Date.now(), k = norm_(ubic), av = {}, notas = [], rev = null, ayu = [], fotos = [];
   rotAvRows_().forEach(function (a) {
     if (norm_(a.u) !== k) return;
+    if (a.c.indexOf('FOT:') === 0) { if (a.e === 'foto') fotos.push({ id: a.c.slice(4), n: a.n, p: a.p, pid: a.pid, t: a.t }); return; }
     if (a.c.indexOf('GRP:') === 0) { notas.push({ k: a.c.split(':')[1], e: a.e, p: a.p, t: a.t, n: a.n }); return; }
     if (a.c === ROT_REV) { if (a.e === 'revision' || a.e === 'completada' || a.e === 'devuelta') rev = { e: a.e, p: a.p, pid: a.pid, t: a.t, n: a.n }; return; }
     if (a.c.indexOf('AYU:') === 0) { if (a.e === 'ayuda' && (u.lvl >= 2 || a.pid === u.id)) ayu.push({ id: a.c, p: a.p, t: a.t, n: a.n }); return; }
     if (rotVivo_(a, now)) av[a.c] = { e: a.e, pid: a.pid, p: a.p, t: a.t };
   });
-  return { u: str_(f.r[0]), t: ms_(f.r[1]), groups: rotGrupos_(f.r), av: av, notas: notas, rev: rev, ayu: ayu, sup: u.lvl >= 2, yo: u.id, now: now };
+  return { u: str_(f.r[0]), t: ms_(f.r[1]), groups: rotGrupos_(f.r), av: av, notas: notas, rev: rev, ayu: ayu, fotos: fotos.sort(function (x, y) { return x.t - y.t; }), sup: u.lvl >= 2, yo: u.id, now: now };
 }
 /** Escribe o actualiza filas de avance (clave ubicación + código). items = [[ubic, código, estado, pid, persona, ms, nota]]. Llamar dentro del candado. */
 function rotUpsert_(items) {

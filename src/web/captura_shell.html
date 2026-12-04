@@ -26,6 +26,8 @@
   --b:#6FCB93; --r:#E8C25A; --m:#F08A8A; --shadow:none; color-scheme:dark }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+.rt-dg{margin:8px 0}.rt-dg>summary{cursor:pointer;list-style:none;padding:10px 12px;border-radius:10px;background:var(--card2,#ffffff0d);display:flex;gap:6px;align-items:center;font-size:14px}.rt-dg>summary::-webkit-details-marker{display:none}.rt-dg>summary::before{content:'▸';transition:transform .15s}.rt-dg[open]>summary::before{transform:rotate(90deg)}.rt-dg[open]>summary{margin-bottom:8px}
+.rt-pg{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin-top:10px}.rt-ph{position:relative;display:flex;flex-direction:column;gap:2px}.rt-ph img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;background:#0003}.rt-ph small{font-size:11px;color:var(--muted)}.rt-x{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;background:#000a;color:#fff;font-size:13px;cursor:pointer}
 body.rotor #refUse,body.rotor #refLoc,body.rotor [data-use],body.rotor #sgFab{display:none!important}
 body{background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.45}
 .mono,code{font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace}

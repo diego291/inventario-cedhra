@@ -5,6 +5,7 @@
  */
 TITLES.rotulado = ['Rotulado en físico', 'Plan por aula, avance de quienes escriben los códigos y guía impresa'];
 UI.rot = UI.rot || { est: null, loading: false, q: '', f: '', err: '' };
+UI.rot.og = UI.rot.og || LS.get('rotOgG', {});
 /* Astas: la app todavía las numera 1501-0008..0010 pero en SIGES quedaron como 1599-0044..0046. Se rotulan con el código de SIGES. */
 const ROT_MAPA = { '11674-1501-0008': '11674-1599-0044', '11674-1501-0009': '11674-1599-0045', '11674-1501-0010': '11674-1599-0046' };
 const rotClean = s => String(s || '').replace(/^(🔒|↺)\s*/, '').replace(/\s*·\s*tenía etiqueta.*$/, '').trim();
@@ -70,8 +71,10 @@ MODS.rotulado = {
     const gOf = n => { const l = X.loc[norm(n)] || {}, z = String(l.z || '').trim(); if (z) return { o: 0, i: 0, n: z }; const k = CGRP_TIPO.findIndex(r => r[0].test(l.t || '')); return k < 0 ? { o: 2, i: 0, n: 'Otras' } : { o: 1, i: k, n: CGRP_TIPO[k][1] }; };
     const Lg = L.map(x => ({ x, g: gOf(x.u.u) })).sort((a, b) => a.g.o - b.g.o || (a.g.o === 0 ? a.g.n.localeCompare(b.g.n, 'es', { numeric: true }) : a.g.i - b.g.i) || a.x.u.u.localeCompare(b.x.u.u, 'es', { numeric: true }));
     let lastG = '';
+    const abre = n => !!(q || s.f) || !!s.og[n];   // con búsqueda o filtro se muestran todas
     const rows = Lg.map(({ x, g }) => {
-      const gh = g.n !== lastG ? (lastG = g.n, `<tr><td colspan="9" style="background:#16233A;font-weight:700;padding:6px 10px">${esc(g.n)} <span class="hint" style="font-weight:400">· ${fmtN(Lg.filter(y => y.g.n === g.n).length)} ubicaciones</span></td></tr>`) : '';
+      const gh = g.n !== lastG ? (lastG = g.n, `<tr><td colspan="9" style="background:#16233A;font-weight:700;padding:8px 10px;cursor:pointer" data-act="rtG" data-g="${esc(g.n)}">${abre(g.n) ? '▾' : '▸'} ${esc(g.n)} <span class="hint" style="font-weight:400">· ${fmtN(Lg.filter(y => y.g.n === g.n).length)} ubicaciones${Lg.filter(y => y.g.n === g.n && (rotEst(y.x.u.u) || {}).rev && rotEst(y.x.u.u).rev.e === 'revision').length ? ' · <b style="color:#E0A100">por revisar</b>' : ''}</span></td></tr>`) : '';
+      if (!abre(g.n)) return gh;
       return gh + (() => {
       const e = rotEst(x.u.u), p = x.plan, pc = e && e.n ? Math.round(e.hechos * 100 / e.n) : 0;
       const en = e ? (e.activos || []).map(a => esc(a.p) + ' (' + a.n + ')').join(', ') : '';
@@ -79,7 +82,7 @@ MODS.rotulado = {
       return `<tr><td><b>${esc(x.u.u)}</b></td><td class="n">${fmtN(x.u.n)}</td><td class="n"><b>${fmtN(p.listos)}</b></td><td class="n">${p.pend.length ? `<a href="#" data-act="rtPend" data-u="${esc(x.u.u)}" style="color:var(--bad,#C62828)">${p.pend.length}</a>` : '·'}</td>
         <td>${e ? (rotAlDia(e, p) ? `<span class="chip ok">Publicado</span>` : `<span class="chip wa" title="El plan cambió: publicado ${fmtN(e.n)}, ahora ${fmtN(p.listos)}">Desactualizado</span>`) : '<span class="hint">sin publicar</span>'}</td>
         <td style="min-width:140px">${e ? `<div style="height:8px;background:#E6E9EE;border-radius:9px;overflow:hidden"><div style="height:100%;width:${pc}%;background:#2E7D32"></div></div><span class="hint">${fmtN(e.hechos)} de ${fmtN(e.n)}</span>` : ''}</td>
-        <td class="hint">${e && e.rev ? (e.rev.e === 'completada' ? '<span class="chip ok">✓ Revisada</span> ' : e.rev.e === 'revision' ? '<span class="chip wa">⏳ En revisión</span> ' : '<span class="chip bad">↩ Devuelta</span> ') : ''}${en || ''}</td><td>${nn ? `<a href="#" data-act="rtNotas" data-u="${esc(x.u.u)}">⚠ ${nn}</a>` : ''}</td>
+        <td class="hint">${e && e.rev ? (e.rev.e === 'completada' ? '<span class="chip ok">✓ Revisada</span> ' : e.rev.e === 'revision' ? '<span class="chip wa">⏳ En revisión</span> ' : '<span class="chip bad">↩ Devuelta</span> ') : ''}${en || ''}</td><td>${e && e.nf ? `<a href="#" data-act="rtFotos" data-u="${esc(x.u.u)}" title="Evidencia">📷 ${e.nf}</a> ` : ''}${nn ? `<a href="#" data-act="rtNotas" data-u="${esc(x.u.u)}">⚠ ${nn}</a>` : ''}</td>
         <td style="white-space:nowrap"><button class="btn sm" type="button" data-act="rtPub" data-u="${esc(x.u.u)}"${p.listos ? '' : ' disabled'}>${e ? '↻ Actualizar' : '📤 Publicar'}</button> <button class="btn sm" type="button" data-act="rtPdf" data-u="${esc(x.u.u)}"${p.listos ? '' : ' disabled'} title="Guía impresa">🖨</button>${e ? ` <button class="btn sm ghost" type="button" data-act="rtDel" data-u="${esc(x.u.u)}" title="Quitar el plan y su avance">✕</button>` : ''}</td></tr>`;
     })();
     }).join('');
@@ -129,6 +132,9 @@ function rotGuia(us) {
 }
 const rotPollKey = 'rotPendVisto';
 Object.assign(ACT, {
+  rtG: b => { UI.rot.og[b.dataset.g] = !UI.rot.og[b.dataset.g]; LS.set('rotOgG', UI.rot.og); render(); },
+  rtFotos: async (b, e) => { e && e.preventDefault(); try { const d = await api('api_rot_ubic', b.dataset.u), fs = d.fotos || [];
+    modal(`<h2>📷 Evidencia · ${esc(d.u)}</h2><p class="hint">${fmtN(fs.length)} foto(s)</p><div class="gal">${fs.map(x => `<figure><img data-fid="${esc(x.id)}" alt="${esc(x.n)}"><figcaption>${esc((x.p || '').split(' ')[0])} · ${esc(dt(x.t))} · <a href="https://drive.google.com/file/d/${esc(x.id)}/view" target="_blank" rel="noopener">abrir</a></figcaption></figure>`).join('') || '<span class="hint">Sin fotos</span>'}</div><div class="acts"><button class="btn" data-close type="button">Cerrar</button></div>`); cargarFotos($('#modalBox')); } catch (er) { toast(errMsg(er), true); } },
   rtRvOk: b => confirmModal(`¿Dar por completada <b>${esc(b.dataset.u)}</b>? Ya no se podrá modificar desde Captura.`, 'Dar por completada', async () => { try { await api('api_rot_revision', b.dataset.u, 'completar', ''); await rotCargar(true); toast('Ubicación completada'); } catch (e) { toast(errMsg(e), true); } }),
   rtRvDev: b => { modal(`<h2>Devolver ${esc(b.dataset.u)}</h2><p class="hint">Escriba qué hay que corregir; lo verá quien rotula.</p><input type="text" id="rtDevT" maxlength="180" style="width:100%" placeholder="Qué hay que corregir"><div class="acts"><button class="btn" data-close type="button">Cancelar</button><button class="btn pri" type="button" data-act="rtRvDevOk" data-u="${esc(b.dataset.u)}">Devolver</button></div>`); setTimeout(() => { const i = $('#rtDevT'); if (i) i.focus(); }, 50); },
   rtRvDevOk: async b => { const t = ($('#rtDevT') || {}).value || ''; if (!t.trim()) return toast('Escriba qué hay que corregir', true); try { await api('api_rot_revision', b.dataset.u, 'devolver', t); closeModal(); await rotCargar(true); toast('Devuelta'); } catch (e) { toast(errMsg(e), true); } },

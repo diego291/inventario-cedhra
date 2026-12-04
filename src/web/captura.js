@@ -158,7 +158,7 @@ const MEMFOTO={};
 async function fotoPut(k,v){ MEMFOTO[k]=v; const d=await idb(); if(!d) return; await new Promise(r=>{ const t=d.transaction('fotos','readwrite'); t.objectStore('fotos').put(v,k); t.oncomplete=r; t.onerror=r; }); }
 async function fotoGet(k){ if(MEMFOTO[k]) return MEMFOTO[k]; const d=await idb(); if(!d) return null; return new Promise(r=>{ const q=d.transaction('fotos').objectStore('fotos').get(k); q.onsuccess=()=>r(q.result||null); q.onerror=()=>r(null); }); }
 async function fotoDel(k){ delete MEMFOTO[k]; const d=await idb(); if(!d) return; d.transaction('fotos','readwrite').objectStore('fotos').delete(k); }
-async function loadLocalPreviews(){ for(const o of OUTBOX){ if(o.fn==='api_uploadPhoto'){ const v=await fotoGet(o.args[0]); if(v) PREV['local:'+o.args[0]]=v; } } }
+async function loadLocalPreviews(){ for(const o of OUTBOX){ if(o.fn==='api_uploadPhoto'){ const v=await fotoGet(o.args[0]); if(v) PREV['local:'+o.args[0]]=v; } else if(o.fn==='api_rot_foto'){ const v=await fotoGet(o.args[1]); if(v) PREV['local:'+o.args[1]]=v; } } }
 const PHOTOMAP = LS.get('photomap',{});
 function mapFoto(f){ const m=/^local:(.+)$/.exec(String(f.id)); if(!m||!PHOTOMAP[m[1]]) return f; return {...f, id:PHOTOMAP[m[1]].id, n:PHOTOMAP[m[1]].n}; }
 function resolveArgs(op){
@@ -183,6 +183,11 @@ async function flush(){
         if(!data){ OUTBOX=OUTBOX.filter(o=>o!==op); saveOutbox(); continue; }
         const r=await rawRunT(90000, 'api_uploadPhoto', TOKEN, data.split(',')[1], op.args[1]);
         PHOTOMAP[lid]={id:r.id,n:r.n}; LS.set('photomap',PHOTOMAP); PREV[r.id]=data; replaceLocalFoto(lid, r); fotoDel(lid);
+      } else if(op.fn==='api_rot_foto'){
+        const lid=op.args[1], data=await fotoGet(lid);
+        if(!data){ OUTBOX=OUTBOX.filter(o=>o!==op); saveOutbox(); continue; }
+        const r=await rawRunT(90000, 'api_rot_foto', TOKEN, op.args[0], data.split(',')[1], op.args[2]);
+        PREV[r.id]=data; fotoDel(lid); OUTBOX=OUTBOX.filter(o=>o!==op); saveOutbox(); rotAfterFoto(op.args[0]); continue;
       } else {
         await rawRunT(30000, op.fn, TOKEN, ...resolveArgs(op));
       }
@@ -1151,7 +1156,7 @@ function sgFabShow(){ const f=$('#sgFab'); if(f) f.hidden=!(REF&&!$('#tab-cap').
 /* ===================== ROTULAR (v9.37) =====================
  * Escribir los códigos definitivos en físico, por aula. El plan lo publica Gestión; aquí cada persona reserva
  * un tramo de códigos de un grupo de bienes iguales (el servidor no se lo da a nadie más) y lo marca al escribirlo. */
-const ROT={est:null,u:'',data:null,open:'',busy:false,pend:LS.get('rotPend',[]),tm:0};
+const ROT={og:LS.get('rotOg',{}),est:null,u:'',data:null,open:'',busy:false,pend:LS.get('rotPend',[]),tm:0};
 const rotSplit=c=>{ const m=/^(\d+-\d+-)(\d+)$/.exec(c); return m?[m[1],m[2]]:[c,'']; };
 const rotCode=c=>{ const a=rotSplit(c); return `<span style="color:var(--muted);font-weight:400">${esc(a[0])}</span>${esc(a[1])}`; };
 const rotLbl={escribir:['es','Escribir'],verificar:['ve','Verificar'],cambiar:['ca','Cambiar etiqueta']};
@@ -1182,11 +1187,12 @@ function rotGrp(x){
   const z=String(x.z||'').trim(); if(z) return {o:0,i:0,n:z};
   const k=ROT_TIPO.findIndex(r=>r[0].test(x.tp||'')); return k<0?{o:2,i:0,n:'Otras'}:{o:1,i:k,n:ROT_TIPO[k][1]};
 }
+function rotToggle(e){ const d=e.target; if(!d||!d.classList||!d.classList.contains('rt-dg')) return; ROT.og[d.dataset.g]=d.open; LS.set('rotOg',ROT.og); }
 function rotAgrupa(L){
   const A=L.map((x,i)=>({x,i,g:rotGrp(x)}));
   A.sort((a,b)=>a.g.o-b.g.o||(a.g.o===0?a.g.n.localeCompare(b.g.n,'es',{numeric:true}):a.g.i-b.g.i)||a.x.u.localeCompare(b.x.u,'es',{numeric:true}));
-  const T={}; A.forEach(a=>{ const t=T[a.g.n]=T[a.g.n]||{n:0,h:0,t:0}; t.n++; t.h+=a.x.hechos; t.t+=a.x.n; });
-  let last=''; A.forEach(a=>{ if(a.g.n!==last){ const t=T[a.g.n]; a.h=`<h3 class="rt-grp" style="margin:14px 0 4px;font-size:14px">${esc(a.g.n)} <span class="hint" style="font-weight:400">· ${t.n} ${t.n===1?'aula':'aulas'} · ${t.t?Math.round(t.h*100/t.t):0}%</span></h3>`; last=a.g.n; } });
+  const T={}; A.forEach(a=>{ const t=T[a.g.n]=T[a.g.n]||{n:0,h:0,t:0,p:0}; t.n++; t.h+=a.x.hechos; t.t+=a.x.n; if(a.x.rev&&a.x.rev.e==='revision') t.p++; });
+  let last=''; A.forEach(a=>{ if(a.g.n!==last){ const t=T[a.g.n]; a.h=(last?'</details>':'')+`<details class="rt-dg" data-g="${esc(a.g.n)}"${ROT.og[a.g.n]?' open':''}><summary class="rt-grp"><b>${esc(a.g.n)}</b> <span class="hint">· ${t.n} ${t.n===1?'aula':'aulas'} · ${t.t?Math.round(t.h*100/t.t):0}%${t.p?' · <b style="color:var(--warn,#E0A100)">'+t.p+' por revisar</b>':''}</span></summary>`; last=a.g.n; } });
   return A;
 }
 function rotRender(){
@@ -1197,8 +1203,9 @@ function rotRender(){
     box.innerHTML=`<div class="sec-h"><h2>Rotular: escribir los códigos</h2><button class="btn" id="rotRef" type="button" style="margin-left:auto;min-height:36px">↻ Actualizar</button></div>
       <p class="hint" style="margin:0">Elija el aula. Cada persona toma su tramo de códigos y nadie más lo recibe, así no se repiten números aunque haya dos personas en la misma aula.</p>`+
       (L.length?rotAgrupa(L).map(({x,i,h})=>{ const pc=x.n?Math.round(x.hechos*100/x.n):0, en=(x.activos||[]).map(a=>esc(a.p.split(' ')[0])+' ('+a.n+')').join(', ');
-        return (h||'')+`<button class="rt-u" data-u="${i}" type="button"><div class="rt-top"><b>${esc(x.u)}</b><span class="hint">${x.hechos} de ${x.n} códigos${x.rev&&x.rev.e==='completada'?' · ✓ revisada':x.rev&&x.rev.e==='revision'?' · ⏳ en revisión':x.rev&&x.rev.e==='devuelta'?' · ↩ devuelta':x.hechos>=x.n?' · ✓ completa':''}</span></div><div class="prog"><div style="width:${pc}%"></div></div>${en?`<span class="hint">En curso: ${en}</span>`:''}</button>`; }).join(''):'<div class="empty">Todavía no hay aulas publicadas para rotular. El encargado debe publicarlas desde Gestión › Rotulado.</div>');
+        return (h||'')+`<button class="rt-u" data-u="${i}" type="button"><div class="rt-top"><b>${esc(x.u)}</b><span class="hint">${x.hechos} de ${x.n} códigos${x.rev&&x.rev.e==='completada'?' · ✓ revisada':x.rev&&x.rev.e==='revision'?' · ⏳ en revisión':x.rev&&x.rev.e==='devuelta'?' · ↩ devuelta':x.hechos>=x.n?' · ✓ completa':''}${x.nf?' · 📷 '+x.nf:''}</span></div><div class="prog"><div style="width:${pc}%"></div></div>${en?`<span class="hint">En curso: ${en}</span>`:''}</button>`; }).join('')+'</details>':'<div class="empty">Todavía no hay aulas publicadas para rotular. El encargado debe publicarlas desde Gestión › Rotulado.</div>');
     $('#rotRef').onclick=()=>{ ROT.est=null; rotRender(); rotLoad(); };
+    box.addEventListener('toggle',rotToggle,true);
     $$('#rotBox .rt-u').forEach(b=>b.onclick=()=>rotOpen(ROT.est.ubics[+b.dataset.u].u));
     return;
   }
@@ -1210,9 +1217,10 @@ function rotRender(){
     <div class="prog"><div style="width:${tot?Math.round(hh*100/tot):0}%"></div></div>
     <div class="hint" id="rotPendMsg"></div>
     ${rotRevBox(tot,hh)}
+    ${rotFotoBox()}
     ${ord.map(({g,S})=>rotGroup(g,S)).join('')}`;
   $('#rotBack').onclick=rotBack;
-  box.onclick=rotClick;
+  box.onclick=rotClick; box.onchange=e=>{ const i=e.target.closest('[data-rotfoto]'); if(i) rotFotoInput(i); };
   rotPendMsg();
 }
 function rotBack(){ ROT.u=''; ROT.data=null; ROT.est=null; rotRender(); rotLoad(); }
@@ -1269,6 +1277,7 @@ async function rotClick(ev){
   const b=ev.target.closest('button[data-act]'); if(!b) return;
   const D=ROT.data, a=b.dataset.act, g=D.groups.find(x=>x.k===(a==='tog'?b.dataset.k:ROT.open));
   if(a.indexOf('rv')===0) return rotRev(a);
+  if(a==='fdel') return rotFotoDel(b.dataset.id);
   if(a==='tog'){ ROT.open=ROT.open===b.dataset.k?'':b.dataset.k; rotRender(); if(ROT.open) setTimeout(()=>{ const h=$('#rotBox .rt-gb'); if(h) h.parentElement.scrollIntoView({behavior:'smooth',block:'start'}); },50); return; }
   if(!g) return;
   const S=rotStats(g);
@@ -1282,6 +1291,41 @@ async function rotClick(ev){
     rotRender();
   }
   else if(a==='nota') rotNota(g,b.dataset.t);
+}
+/* Evidencia: varias fotos por aula (se guardan en el teléfono y se suben solas; funciona sin señal) */
+function rotFotoBox(){
+  const D=ROT.data, fs=D.fotos||[], pend=OUTBOX.filter(o=>o.fn==='api_rot_foto'&&o.args[0]===ROT.u);
+  const th=fs.map(f=>`<div class="rt-ph">${imgTag(f.id,'',400,f.n)}<small>${esc((f.p||'').split(' ')[0])} · ${rotTime(f.t)}</small>${(f.pid===D.yo||D.sup)?`<button type="button" class="rt-x" data-act="fdel" data-id="${esc(f.id)}" aria-label="Quitar foto">✕</button>`:''}</div>`).join('')
+    +pend.map(o=>`<div class="rt-ph">${imgTag('local:'+o.args[1],'',400,'')}<small>⏳ por enviar</small></div>`).join('');
+  return `<div class="card" style="margin:10px 0;padding:10px 12px"><div class="rt-top"><b>📷 Evidencia del aula</b><span class="hint">${fs.length}${pend.length?' + '+pend.length+' por enviar':''} foto(s)</span></div>
+    <div class="row" style="margin-top:8px"><label class="btn primary" style="flex:1;justify-content:center">📷 Tomar foto<input type="file" accept="image/*" capture="environment" data-rotfoto hidden></label><label class="btn" style="flex:1;justify-content:center">🖼 Elegir varias<input type="file" accept="image/*" multiple data-rotfoto hidden></label></div>
+    <div class="hint" style="margin-top:4px">Tome las que necesite (aula completa, etiquetas pegadas, detalles). Quedan guardadas aunque no haya señal.</div>
+    ${th?`<div class="rt-pg">${th}</div>`:''}</div>`;
+}
+async function rotFotoInput(input){
+  const files=[...input.files]; input.value=''; if(!files.length||!ROT.u) return;
+  const u=ROT.u; let n=0;
+  for(const f of files){
+    try{
+      const dataUrl=await toJpegDataUrl(f), lid=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+      const nm='ROT_'+fileSafe(u)+'_'+today().replace(/-/g,'')+'_'+lid.slice(-5)+'.jpg';
+      await fotoPut(lid,dataUrl); PREV['local:'+lid]=dataUrl;
+      enqueue('api_rot_foto',[u,lid,nm],'','Foto de '+u); n++;
+      if(ROT.u===u) rotRender();
+    }catch(err){ toast('No se pudo preparar la foto: '+errMsg(err)); }
+  }
+  if(n) toast(n+' foto(s) guardada(s)'+(online?'':' · se subirán al volver la señal'));
+}
+async function rotAfterFoto(u){
+  if(ROT.u!==u) return;
+  try{ ROT.data=await run('api_rot_ubic',u); }catch(_){}
+  rotRender();
+}
+function rotFotoDel(id){
+  $('#modalBody').innerHTML=`<h2 style="margin:0 0 6px">¿Quitar esta foto?</h2><p class="hint" style="margin:0 0 10px">Deja de aparecer en la evidencia de ${esc(ROT.u)}.</p>
+    <div class="row"><button class="btn primary" id="rtfOk" type="button" style="flex:1">Quitar</button><button class="btn" id="rtfNo" type="button">Cancelar</button></div>`;
+  $('#modal').hidden=false; $('#rtfNo').onclick=closeModal;
+  $('#rtfOk').onclick=async()=>{ $('#rtfOk').disabled=true; try{ await run('api_rot_fotoDel',ROT.u,id); closeModal(); ROT.data=await run('api_rot_ubic',ROT.u); rotRender(); }catch(e){ toast(errMsg(e)); $('#rtfOk').disabled=false; } };
 }
 /* Terminar el aula: pedir revisión (el encargado la completa o la devuelve) y pedir ayuda */
 function rotRevBox(tot,hh){
