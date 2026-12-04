@@ -1176,6 +1176,19 @@ function rotStats(g){
     else S.libres++; });
   return S;
 }
+/* Aulas ordenadas por edificio / zona y luego por tipo de lugar (igual que Conteo en Gestión), con encabezado por grupo */
+const ROT_TIPO=[[/oficina|administ/i,'Oficinas'],[/bodega/i,'Bodegas'],[/laborat|taller|c[oó]mputo/i,'Laboratorios y talleres'],[/[aá]rea com|servic/i,'Áreas comunes'],[/aula/i,'Otras aulas'],[/sede/i,'Otra sede']];
+function rotGrp(x){
+  const z=String(x.z||'').trim(); if(z) return {o:0,i:0,n:z};
+  const k=ROT_TIPO.findIndex(r=>r[0].test(x.tp||'')); return k<0?{o:2,i:0,n:'Otras'}:{o:1,i:k,n:ROT_TIPO[k][1]};
+}
+function rotAgrupa(L){
+  const A=L.map((x,i)=>({x,i,g:rotGrp(x)}));
+  A.sort((a,b)=>a.g.o-b.g.o||(a.g.o===0?a.g.n.localeCompare(b.g.n,'es',{numeric:true}):a.g.i-b.g.i)||a.x.u.localeCompare(b.x.u,'es',{numeric:true}));
+  const T={}; A.forEach(a=>{ const t=T[a.g.n]=T[a.g.n]||{n:0,h:0,t:0}; t.n++; t.h+=a.x.hechos; t.t+=a.x.n; });
+  let last=''; A.forEach(a=>{ if(a.g.n!==last){ const t=T[a.g.n]; a.h=`<h3 class="rt-grp" style="margin:14px 0 4px;font-size:14px">${esc(a.g.n)} <span class="hint" style="font-weight:400">· ${t.n} ${t.n===1?'aula':'aulas'} · ${t.t?Math.round(t.h*100/t.t):0}%</span></h3>`; last=a.g.n; } });
+  return A;
+}
 function rotRender(){
   const box=$('#rotBox'); if(!box||$('#tab-rot').hidden) return;
   if(!ROT.u){
@@ -1183,8 +1196,8 @@ function rotRender(){
     if(!ROT.est){ box.innerHTML='<div class="empty">Cargando…</div>'; return; }
     box.innerHTML=`<div class="sec-h"><h2>Rotular: escribir los códigos</h2><button class="btn" id="rotRef" type="button" style="margin-left:auto;min-height:36px">↻ Actualizar</button></div>
       <p class="hint" style="margin:0">Elija el aula. Cada persona toma su tramo de códigos y nadie más lo recibe, así no se repiten números aunque haya dos personas en la misma aula.</p>`+
-      (L.length?L.map((x,i)=>{ const pc=x.n?Math.round(x.hechos*100/x.n):0, en=(x.activos||[]).map(a=>esc(a.p.split(' ')[0])+' ('+a.n+')').join(', ');
-        return `<button class="rt-u" data-u="${i}" type="button"><div class="rt-top"><b>${esc(x.u)}</b><span class="hint">${x.hechos} de ${x.n} códigos${x.rev&&x.rev.e==='completada'?' · ✓ revisada':x.rev&&x.rev.e==='revision'?' · ⏳ en revisión':x.rev&&x.rev.e==='devuelta'?' · ↩ devuelta':x.hechos>=x.n?' · ✓ completa':''}</span></div><div class="prog"><div style="width:${pc}%"></div></div>${en?`<span class="hint">En curso: ${en}</span>`:''}</button>`; }).join(''):'<div class="empty">Todavía no hay aulas publicadas para rotular. El encargado debe publicarlas desde Gestión › Rotulado.</div>');
+      (L.length?rotAgrupa(L).map(({x,i,h})=>{ const pc=x.n?Math.round(x.hechos*100/x.n):0, en=(x.activos||[]).map(a=>esc(a.p.split(' ')[0])+' ('+a.n+')').join(', ');
+        return (h||'')+`<button class="rt-u" data-u="${i}" type="button"><div class="rt-top"><b>${esc(x.u)}</b><span class="hint">${x.hechos} de ${x.n} códigos${x.rev&&x.rev.e==='completada'?' · ✓ revisada':x.rev&&x.rev.e==='revision'?' · ⏳ en revisión':x.rev&&x.rev.e==='devuelta'?' · ↩ devuelta':x.hechos>=x.n?' · ✓ completa':''}</span></div><div class="prog"><div style="width:${pc}%"></div></div>${en?`<span class="hint">En curso: ${en}</span>`:''}</button>`; }).join(''):'<div class="empty">Todavía no hay aulas publicadas para rotular. El encargado debe publicarlas desde Gestión › Rotulado.</div>');
     $('#rotRef').onclick=()=>{ ROT.est=null; rotRender(); rotLoad(); };
     $$('#rotBox .rt-u').forEach(b=>b.onclick=()=>rotOpen(ROT.est.ubics[+b.dataset.u].u));
     return;

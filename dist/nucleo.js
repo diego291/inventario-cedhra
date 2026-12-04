@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.39.0';
+var NUCLEO_VERSION = '9.39.1';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -2593,7 +2593,8 @@ function api_g_rotQuitar(tok, ubic) {
   });
 }
 function rotEstado_(u) {
-  var now = Date.now(), av = rotAvRows_(), por = {};
+  var now = Date.now(), av = rotAvRows_(), por = {}, lm = {};
+  try { locsOut_().forEach(function (l) { lm[norm_(l.n)] = l; }); } catch (x) {}
   av.forEach(function (a) { var k = norm_(a.u); (por[k] = por[k] || []).push(a); });
   var out = gRows_(GS.ROP).filter(function (r) { return str_(r[0]).trim(); }).map(function (r) {
     var k = norm_(r[0]), A = por[k] || [], map = {}, tot = 0, grupos = rotGrupos_(r), codes = {};
@@ -2607,7 +2608,7 @@ function rotEstado_(u) {
       else if (a.c === ROT_REV && (a.e === 'revision' || a.e === 'completada' || a.e === 'devuelta')) rev = { e: a.e, p: a.p, pid: a.pid, t: a.t, n: a.n };
       else if (a.c.indexOf('AYU:') === 0 && a.e === 'ayuda' && (u.lvl >= 2 || a.pid === u.id)) ayu.push({ id: a.c, p: a.p, pid: a.pid, t: a.t, n: a.n });
     });
-    return { u: str_(r[0]), t: ms_(r[1]), por: str_(r[2]), n: tot, hechos: hechos, activos: Object.keys(act).map(function (p) { return { p: p, n: act[p] }; }), notas: u.lvl >= 2 ? notas : notas.length, rev: rev, ayu: ayu };
+    return { u: str_(r[0]), z: lm[k] ? lm[k].z : '', tp: lm[k] ? lm[k].t : '', t: ms_(r[1]), por: str_(r[2]), n: tot, hechos: hechos, activos: Object.keys(act).map(function (p) { return { p: p, n: act[p] }; }), notas: u.lvl >= 2 ? notas : notas.length, rev: rev, ayu: ayu };
   });
   var res = { ubics: out, now: now, yo: u.id };
   if (u.lvl >= 2) res.pend = out.reduce(function (n, x) { return n + (x.rev && x.rev.e === 'revision' ? 1 : 0) + x.ayu.length; }, 0);

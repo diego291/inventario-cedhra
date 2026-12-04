@@ -67,7 +67,12 @@ MODS.rotulado = {
     const hech = est.reduce((a, e) => a + e.hechos, 0), totP = est.reduce((a, e) => a + e.n, 0);
     const kp = (t, v, sub) => `<div class="card" style="flex:1;min-width:150px;padding:10px 12px"><span class="lbl">${t}</span><div style="font-size:22px;font-weight:700">${v}</div><span class="hint">${sub || ''}</span></div>`;
     const fb = (k, t) => `<button class="btn sm${s.f === k ? ' pri' : ''}" type="button" data-act="rtF" data-k="${k}">${t}</button>`;
-    const rows = L.map(x => {
+    const gOf = n => { const l = X.loc[norm(n)] || {}, z = String(l.z || '').trim(); if (z) return { o: 0, i: 0, n: z }; const k = CGRP_TIPO.findIndex(r => r[0].test(l.t || '')); return k < 0 ? { o: 2, i: 0, n: 'Otras' } : { o: 1, i: k, n: CGRP_TIPO[k][1] }; };
+    const Lg = L.map(x => ({ x, g: gOf(x.u.u) })).sort((a, b) => a.g.o - b.g.o || (a.g.o === 0 ? a.g.n.localeCompare(b.g.n, 'es', { numeric: true }) : a.g.i - b.g.i) || a.x.u.u.localeCompare(b.x.u.u, 'es', { numeric: true }));
+    let lastG = '';
+    const rows = Lg.map(({ x, g }) => {
+      const gh = g.n !== lastG ? (lastG = g.n, `<tr><td colspan="9" style="background:#16233A;font-weight:700;padding:6px 10px">${esc(g.n)} <span class="hint" style="font-weight:400">· ${fmtN(Lg.filter(y => y.g.n === g.n).length)} ubicaciones</span></td></tr>`) : '';
+      return gh + (() => {
       const e = rotEst(x.u.u), p = x.plan, pc = e && e.n ? Math.round(e.hechos * 100 / e.n) : 0;
       const en = e ? (e.activos || []).map(a => esc(a.p) + ' (' + a.n + ')').join(', ') : '';
       const nn = e ? (typeof e.notas === 'number' ? e.notas : e.notas.length) : 0;
@@ -76,6 +81,7 @@ MODS.rotulado = {
         <td style="min-width:140px">${e ? `<div style="height:8px;background:#E6E9EE;border-radius:9px;overflow:hidden"><div style="height:100%;width:${pc}%;background:#2E7D32"></div></div><span class="hint">${fmtN(e.hechos)} de ${fmtN(e.n)}</span>` : ''}</td>
         <td class="hint">${e && e.rev ? (e.rev.e === 'completada' ? '<span class="chip ok">✓ Revisada</span> ' : e.rev.e === 'revision' ? '<span class="chip wa">⏳ En revisión</span> ' : '<span class="chip bad">↩ Devuelta</span> ') : ''}${en || ''}</td><td>${nn ? `<a href="#" data-act="rtNotas" data-u="${esc(x.u.u)}">⚠ ${nn}</a>` : ''}</td>
         <td style="white-space:nowrap"><button class="btn sm" type="button" data-act="rtPub" data-u="${esc(x.u.u)}"${p.listos ? '' : ' disabled'}>${e ? '↻ Actualizar' : '📤 Publicar'}</button> <button class="btn sm" type="button" data-act="rtPdf" data-u="${esc(x.u.u)}"${p.listos ? '' : ' disabled'} title="Guía impresa">🖨</button>${e ? ` <button class="btn sm ghost" type="button" data-act="rtDel" data-u="${esc(x.u.u)}" title="Quitar el plan y su avance">✕</button>` : ''}</td></tr>`;
+    })();
     }).join('');
     if (!s.est && !s.loading) setTimeout(() => rotCargar(), 0);
     const ast = rotAstas();
