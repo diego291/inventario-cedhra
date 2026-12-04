@@ -1212,7 +1212,7 @@ function rotRender(){
   const D=ROT.data;
   if(!D){ box.innerHTML=`<div class="rt-top"><button class="btn" id="rotBack" type="button" style="min-height:36px">← Aulas</button><h2>${esc(ROT.u)}</h2></div><div class="empty">Cargando plan…</div>`; $('#rotBack').onclick=rotBack; return; }
   let tot=0,hh=0; D.groups.forEach(g=>{ const S=rotStats(g); tot+=g.c.length; hh+=S.hechos; });
-  const ord=D.groups.map((g,i)=>({g,i,S:rotStats(g)})).sort((a,b)=>(+!!b.g.m-+!!a.g.m)||(+(a.S.hechos>=a.g.c.length)-+(b.S.hechos>=b.g.c.length))||(a.i-b.i));
+  const ord=D.groups.map((g,i)=>({g,i,S:rotStats(g)})).sort((a,b)=>String(a.g.b).localeCompare(String(b.g.b),'es',{numeric:true})||String(a.g.c[0]).localeCompare(String(b.g.c[0]),'es',{numeric:true})||(a.i-b.i));   // familias de menor a mayor bloque/código
   box.innerHTML=`<div class="rt-top"><button class="btn" id="rotBack" type="button" style="min-height:36px">← Aulas</button><h2>${esc(D.u)}</h2><span class="hint" style="margin-left:auto">${hh} de ${tot}</span></div>
     <div class="prog"><div style="width:${tot?Math.round(hh*100/tot):0}%"></div></div>
     <div class="hint" id="rotPendMsg"></div>
