@@ -18,6 +18,7 @@ function rotPlanDe(u, cg) {
     if (!c.B) por = 'sin código';
     else if (c.__bad === 'dup') por = 'código repetido';
     else if (c.__bad === 'conf') por = 'código en descargo/eliminar';
+    else if (c.alias && dd.d === 'codigo' && !['EXITOSO', 'SIN CAMBIO'].includes(((cgD().bien['i:sc:' + c.B] || {}).sc || {}).st)) por = 'falta actualizar el código en SIGES (Corrección SIGES)';
     else if (!sob && !ROT_MAPA[c.B] && !c.alias) {
       if (c.R === 'NUEVO') { const k = cg.get(c); if (!(k && k.code === c.B)) por = 'aún no cargado en SIGES'; else if (!(fj[c.__key] && fj[c.__key].c === c.B)) por = 'sin fijar'; }
       else if (c.R !== 'Conservado' && !(fj[c.__key] && fj[c.__key].c === c.B)) por = 'sin fijar';

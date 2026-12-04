@@ -14,16 +14,20 @@ const scMark = code => (cgD().bien['i:sc:' + code] || {}).sc || null;
 /** Lista de bienes a corregir, uno por código. Se recalcula cuando cambia el motor. */
 function scAll() {
   if (scAll.R === R && scAll.D === D.cargo) return scAll.v;
-  const regs = new Map((D.regs || []).map(r => [String(r.id), r])), cfg = cgCfg(), out = [], seen = new Set();
+  const regs = new Map((D.regs || []).map(r => [String(r.id), r])), cfg = cgCfg(), out = [], seen = new Set(), invIx = new Map();
+  R.inv.forEach(o => invIx.set(U(o.code), o));
   R.cod.forEach(c => {
-    if ((c.R !== 'Conservado' && c.R !== 'Reciclado') || c.inv == null || c.inv < 0 || !R.inv[c.inv]) return;
-    const code = String(c.B); if (seen.has(U(code))) return; seen.add(U(code));
-    const o = R.inv[c.inv], rec = c.R === 'Reciclado', rid = c.row.id != null && c.row.id !== '' ? String(c.row.id) : 'x' + c.row.ROW;
+    const sob = c.R === 'NUEVO' && c.alias && ((D.dec || {})[c.key] || {}).d === 'codigo';   // MALO que usa un código sobrante de SIGES: ese código se reasigna (ubicación, calidad y descripción)
+    if (!sob && ((c.R !== 'Conservado' && c.R !== 'Reciclado') || c.inv == null || c.inv < 0 || !R.inv[c.inv])) return;
+    const code = String(c.B); if (seen.has(U(code))) return;
+    const o = sob ? invIx.get(U(code)) : R.inv[c.inv]; if (!o) return;
+    seen.add(U(code));
+    const rec = sob || c.R === 'Reciclado', rid = c.row.id != null && c.row.id !== '' ? String(c.row.id) : 'x' + c.row.ROW;
     const reg = regs.get(rid) || {}, ld = cgD().lote['r:' + rid] || {};
     const asig = cfg.asig === 'dui' ? cgDui(c.E) : c.E;
     let cal = norm(c.F); if (cal === 'REGULAR' && cfg.regular) cal = cfg.regular;
     const x = { code, tipo: rec ? 'Reasignado' : 'Conservado', ubic: c.E, asigAct: String(o.asig || ''), asig: String(asig || ''), descAct: String(o.desc || '') };
-    if (rec) Object.assign(x, { desc: String(ld.desc || cgDescCat(c) || '').trim(), cal, marca: String(ld.marca || reg.marca || ''), modelo: String(ld.modelo || reg.modelo || ''), serie: N0(c.row.AF) === 1 ? String(reg.serie || '') : '' });
+    if (rec) Object.assign(x, { desc: String(ld.desc || (sob && au99(c) ? cgObs(c) : '') || cgDescCat(c) || '').trim(), cal, marca: String(ld.marca || reg.marca || ''), modelo: String(ld.modelo || reg.modelo || ''), serie: N0(c.row.AF) === 1 ? String(reg.serie || '') : '' });
     x.nota = String((cgD().bien['i:sc:' + code] || {}).obs || '').trim(); x.auto = String(ld.obs || cgObs(c) || '').trim(); x.obs = x.nota || x.auto;
     x.sinCambio = !rec && norm(x.asigAct) === norm(x.asig);
     x.falta = !x.asig ? 'Sin “Asignado a” nuevo (ubicación sin nombre o responsable sin DUI)' : '';

@@ -519,7 +519,7 @@ var Motor = (function () {
   function fromApp(base, regs, locs, dec, fijos) {
     locs = locs || [];
     var rel = {}, excl = {}, cons = {};
-    var alias = {}; Object.keys(dec || {}).forEach(function (k) { var x = dec[k]; if (x && x.d === 'alias' && /^REG:/.test(k) && /^\d{5}-\d{4}-\d{4}$/.test(U(S(x.n)))) alias[k] = U(S(x.n)); });   // (extensión de la app) bien cuyo código en SIGES es otro (p. ej. astas 1501 → 1599)
+    var alias = {}; Object.keys(dec || {}).forEach(function (k) { var x = dec[k]; if (x && (x.d === 'alias' || x.d === 'codigo') && /^REG:/.test(k) && /^\d{5}-\d{4}-\d{4}$/.test(U(S(x.n)))) alias[k] = U(S(x.n)); });   // (extensión de la app) bien cuyo código en SIGES es otro (p. ej. astas 1501 → 1599)
     var fij = {}; Object.keys(fijos || {}).forEach(function (k) { var v = fijos[k]; v = v && typeof v === 'object' ? v.c : v; if (v) fij[k] = v; });
     Object.keys(dec || {}).forEach(function (k) { var d = dec[k] && dec[k].d; if (!/^\d{5}-\d{4}-\d{4}$/.test(k)) return; if (d === 'reasignar') rel[U(k)] = 1; else if (d === 'descargo' || d === 'eliminar') excl[U(k)] = 1; else if (d === 'conservar') cons[U(k)] = 1; });
     var lista = locs.filter(function (l) { return !l.nueva; }).concat(locs.filter(function (l) { return l.nueva; }));

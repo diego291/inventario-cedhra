@@ -23,7 +23,7 @@ function auData() {
     if (!u) U.set(k, u = { u: k, tipo: (c.row && c.row.D) || '', L: [], rows: new Map(), fam: new Map(), fijos: 0, sinfij: 0, rotos: 0, con: 0, rec: 0, nue: 0, malo: 0, dup: 0, sin: 0, conf: 0 });
     const st = c.R === 'Conservado' ? 'con' : c.R === 'NUEVO' ? 'nue' : 'rec'; u[st]++;
     if (norm(c.F) === 'MALO') u.malo++;
-    const bad = !c.B ? 'sin' : cnt[c.B] > 1 ? 'dup' : (eff[c.B] === 'descargo' || eff[c.B] === 'eliminar') ? 'conf' : ''; if (bad) u[bad]++;
+    const bad = !c.B ? 'sin' : cnt[c.B] > 1 ? 'dup' : (eff[c.B] === 'descargo' || eff[c.B] === 'eliminar') && !(c.alias && ((D.dec || {})[c.key] || {}).d === 'codigo') ? 'conf' : ''; if (bad) u[bad]++;
     c.__bad = bad; u.L.push(c);
     if (c.R !== 'Conservado') { const f = fj[c.__key]; if (f && f.c === c.B) u.fijos++; else if (f) u.rotos++; else u.sinfij++; }
     if (c.row && c.row.j != null) u.rows.set(c.row.j, c.row.L);
