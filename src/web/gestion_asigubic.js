@@ -25,7 +25,7 @@ function auData() {
     if (norm(c.F) === 'MALO') u.malo++;
     const bad = !c.B ? 'sin' : cnt[c.B] > 1 ? 'dup' : (eff[c.B] === 'descargo' || eff[c.B] === 'eliminar') && !(c.alias && ((D.dec || {})[c.key] || {}).d === 'codigo') ? 'conf' : ''; if (bad) u[bad]++;
     c.__bad = bad; u.L.push(c);
-    if (c.R !== 'Conservado') { const f = fj[c.__key]; if (f && f.c === c.B) u.fijos++; else if (f) u.rotos++; else u.sinfij++; }
+    if (c.R !== 'Conservado') { const f = fj[c.__key]; if (c.alias || (f && f.c === c.B)) u.fijos++; else if (f) u.rotos++; else u.sinfij++; }
     if (c.row && c.row.j != null) u.rows.set(c.row.j, c.row.L);
     let f = u.fam.get(c.D); if (!f) u.fam.set(c.D, f = { blk: c.D, desc: String(c.C || '').replace(/^🔒 ?/, ''), con: [], rec: [], nue: [], sin: 0, malo: 0, units: [] }); f.units.push(c); f[st].push(c.B); if (!c.B) f.sin++; if (norm(c.F) === 'MALO') f.malo++;
   });
