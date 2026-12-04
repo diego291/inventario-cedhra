@@ -198,15 +198,18 @@ ACT.pkPrint = b => imprimirJuegos(JSON.parse(b.dataset.us), b, 'print');
 const C128 = ['11011001100', '11001101100', '11001100110', '10010011000', '10010001100', '10001001100', '10011001000', '10011000100', '10001100100', '11001001000', '11001000100', '11000100100', '10110011100', '10011011100', '10011001110', '10111001100', '10011101100', '10011100110', '11001110010', '11001011100', '11001001110', '11011100100', '11001110100', '11101101110', '11101001100', '11100101100', '11100100110', '11101100100', '11100110100', '11100110010', '11011011000', '11011000110', '11000110110', '10100011000', '10001011000', '10001000110', '10110001000', '10001101000', '10001100010', '11010001000', '11000101000', '11000100010', '10110111000', '10110001110', '10001101110', '10111011000', '10111000110', '10001110110', '11101110110', '11010001110', '11000101110', '11011101000', '11011100010', '11011101110', '11101011000', '11101000110', '11100010110', '11101101000', '11101100010', '11100011010', '11101111010', '11001000010', '11110001010', '10100110000', '10100001100', '10010110000', '10010000110', '10000101100', '10000100110', '10110010000', '10110000100', '10011010000', '10011000010', '10000110100', '10000110010', '11000010010', '11001010000', '11110111010', '11000010100', '10001111010', '10100111100', '10010111100', '10010011110', '10111100100', '10011110100', '10011110010', '11110100100', '11110010100', '11110010010', '11011011110', '11011110110', '11110110110', '10101111000', '10100011110', '10001011110', '10111101000', '10111100010', '11110101000', '11110100010', '10111011110', '10111101110', '11101011110', '11110101110', '11010000100', '11010010000', '11010011100'];   // Code 128 (patrones de módulos)
 const c128Mod = s => { let v = [104], t = 104; for (let i = 0; i < s.length; i++) { const x = s.charCodeAt(i) - 32; v.push(x); t += x * (i + 1); } v.push(t % 103); return v.map(x => C128[x]).join('') + '1100011101011'; };
 const c128Svg = s => { const m = c128Mod(s); let d = '', i = 0; while (i < m.length) { if (m[i] === '1') { let j = i; while (m[j] === '1') j++; d += 'M' + i + ' 0h' + (j - i) + 'v1h-' + (j - i) + 'z'; i = j; } else i++; } return `<svg viewBox="0 0 ${m.length} 1" preserveAspectRatio="none"><path d="${d}"/></svg>`; };
-const ET_COL = ['#1F3864', '#2E7D32', '#7A3E9D', '#B25E00', '#00798C', '#8E2C48', '#4A5568'];
+/* v9.44: cada edificio/zona tiene su color (tono) y cada ubicación dentro de él alterna 3 matices, así dos aulas seguidas nunca se ven iguales */
+const ET_HUE = [215, 140, 280, 25, 185, 345, 95, 320, 245, 12];
+const ET_LUZ = [24, 36, 46];
+const etqColor = (hue, i) => `hsl(${hue} 64% ${ET_LUZ[i % ET_LUZ.length]}%)`;
 const ETQ_CSS = `.ls{font-family:Arial,Helvetica,sans-serif;color:#111}
 .ls .pg{page-break-after:always;width:200mm;height:263mm;position:relative;overflow:hidden}.ls .pg:last-child{page-break-after:auto}
-.ls .h{display:flex;border:.35mm solid #1F3864;border-radius:2mm;overflow:hidden;height:16mm;margin-bottom:3mm}
-.ls .h .e{background:#1F3864;color:#fff;padding:1.5mm 4mm;display:flex;flex-direction:column;justify-content:center;min-width:42mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ls .h .e small{font-size:6pt;opacity:.85;letter-spacing:.06em}.ls .h .e b{font-size:12pt;letter-spacing:.02em}
+.ls .h{display:flex;border:.35mm solid var(--c);border-radius:2mm;overflow:hidden;height:16mm;margin-bottom:3mm}
+.ls .h .e{background:var(--c);color:#fff;padding:1.5mm 4mm;display:flex;flex-direction:column;justify-content:center;min-width:42mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ls .h .e small{font-size:6pt;opacity:.85;letter-spacing:.06em}.ls .h .e b{font-size:12pt;letter-spacing:.02em}
 .ls .h .f{flex:1;padding:1mm 4mm;display:flex;flex-direction:column;justify-content:center;min-width:0}.ls .h .f b{font-size:10pt}.ls .h .f span{font-size:7pt;color:#444}
 .ls .h .p{padding:1mm 4mm;text-align:right;border-left:.2mm solid #bbb;display:flex;flex-direction:column;justify-content:center}.ls .h .p b{font-size:10pt}.ls .h .p span{font-size:6.8pt;color:#444}
 .ls .g{display:grid;grid-template-columns:repeat(3,64mm);gap:2.5mm 3mm;align-content:start}
-.ls .u{grid-column:1/-1;height:6mm;background:#1d2433;color:#fff;border-radius:1.2mm;display:flex;align-items:center;gap:3mm;padding:0 3mm;font-size:7pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ls .u b{font-size:10.5pt;letter-spacing:.02em}.ls .u span{opacity:.85}.ls .u i{margin-left:auto;font-style:normal;opacity:.85}
+.ls .u{grid-column:1/-1;height:6mm;background:var(--c);color:#fff;border-radius:1.2mm;display:flex;align-items:center;gap:3mm;padding:0 3mm;font-size:7pt;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ls .u b{font-size:10.5pt;letter-spacing:.02em}.ls .u span{opacity:.85}.ls .u i{margin-left:auto;font-style:normal;opacity:.85}
 .ls .l{width:64mm;height:27mm;border:.25mm dashed #888;border-radius:2.2mm;display:flex;overflow:hidden}
 .ls .l .b{width:5mm;background:var(--c);color:#fff;display:flex;align-items:center;justify-content:center;flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ls .l .b span{writing-mode:vertical-rl;transform:rotate(180deg);font:bold 6.5pt 'Courier New',monospace;letter-spacing:.12em}
 .ls .l .d{flex:1;padding:1.2mm 2mm 1mm;display:flex;flex-direction:column;min-width:0}
@@ -263,17 +266,21 @@ async function printLabels(L) {
   if (!L.length) return;
   const G = etqGrupos(L), nombre = esc(BASE.cfg.nombre || ''), anio = esc(String((BASE.cfg.periodo || '').match(/\d{4}/) || new Date().getFullYear()));
   const hojas = []; let hechas = 0, np = 0;
+  // el color depende del lugar que ocupa el edificio/ubicación en la lista completa, no de lo que se marque para imprimir
+  const GF = etqGrupos(etqLista()), HUE = new Map(GF.map((x, i) => [x.edif, ET_HUE[i % ET_HUE.length]])), UB = new Map();
+  GF.forEach(x => { const m = new Map(); etqOrden(x.fams.flatMap(f => f.items)).forEach(c => { if (!m.has(c.E)) m.set(c.E, m.size); }); UB.set(x.edif, m); });
   setSync('busy', 'Preparando etiquetas…');
   for (const g of G) {
+    const hue = HUE.has(g.edif) ? HUE.get(g.edif) : ET_HUE[G.indexOf(g) % ET_HUE.length], ubm = UB.get(g.edif) || new Map(), colU = u => etqColor(hue, ubm.has(u) ? ubm.get(u) : 0);
     const items = g.fams.flatMap(f => f.items), P = etqPaginar(items);
     for (let h = 0; h < P.length; h++) {
       const pg = P[h], us = [...new Set(pg.filas.filter(x => x.t === 'u').map(x => x.u))], uT = us.length > 1 ? `${us[0]} → ${us[us.length - 1]}` : us[0];
       const cuerpo = pg.filas.map(f => {
-        if (f.t === 'u') return `<div class="u"><b>${esc(f.u)}</b><span>${esc(g.edif)}${f.cont ? ' · continúa' : ''}</span><i>${fmtN(f.c)} etiquetas · familias ${f.f.map(esc).join(' · ')}</i></div>`;
-        return f.l.map(c => { const col = ET_COL[(parseInt(String(c.D).slice(0, 2), 10) || 0) % ET_COL.length];
+        if (f.t === 'u') return `<div class="u" style="--c:${colU(f.u)}"><b>${esc(f.u)}</b><span>${esc(g.edif)}${f.cont ? ' · continúa' : ''}</span><i>${fmtN(f.c)} etiquetas · familias ${f.f.map(esc).join(' · ')}</i></div>`;
+        return f.l.map(c => { const col = colU(c.E);
           return `<div class="l" style="--c:${col}"><div class="b"><span>${esc(c.D)}</span></div><div class="d"><div class="i">${nombre} · <em>${anio}</em></div>${c128Svg(c.B)}<div class="k">${esc(c.B)}</div><div class="t">${esc(etqLimpia(c.C))} · <b>${esc(c.E)}</b></div></div></div>`; }).join('');
       }).join('');
-      hojas.push(`<div class="pg"><div class="h"><div class="e"><small>INVENTARIO ${anio}</small><b>${esc(g.edif.toUpperCase())}</b></div>
+      hojas.push(`<div class="pg"><div class="h" style="--c:${etqColor(hue, 0)}"><div class="e"><small>INVENTARIO ${anio}</small><b>${esc(g.edif.toUpperCase())}</b></div>
         <div class="f"><b>Ubicaciones: ${esc(uT)}</b><span>${fmtN(pg.n)} etiquetas en esta hoja</span></div>
         <div class="p"><b>Hoja ${h + 1} de ${P.length}</b><span>${fmtN(items.length)} etiquetas del edificio</span></div></div>
         <div class="g">${cuerpo}</div>
