@@ -194,12 +194,81 @@ async function imprimirJuegos(us, b, modo) {
 }
 ACT.pkPrint = b => imprimirJuegos(JSON.parse(b.dataset.us), b, 'print');
 
-/* ---------- etiquetas para pegar ---------- */
+/* ---------- etiquetas para pegar (v9.42): hojas carta 3 × 8, ordenadas por edificio/zona → familia → código ---------- */
+const ET_COL = ['#1F3864', '#2E7D32', '#7A3E9D', '#B25E00', '#00798C', '#8E2C48', '#4A5568'];
+const ETQ_CSS = `.ls{font-family:Arial,Helvetica,sans-serif;color:#111}
+.ls .pg{page-break-after:always;width:200mm;height:263mm;position:relative}.ls .pg:last-child{page-break-after:auto}
+.ls .h{display:flex;border:.35mm solid #1F3864;border-radius:2mm;overflow:hidden;height:16mm;margin-bottom:3mm}
+.ls .h .e{background:#1F3864;color:#fff;padding:1.5mm 4mm;display:flex;flex-direction:column;justify-content:center;min-width:42mm}.ls .h .e small{font-size:6pt;opacity:.85;letter-spacing:.06em}.ls .h .e b{font-size:12pt;letter-spacing:.02em}
+.ls .h .f{flex:1;padding:1mm 4mm;display:flex;flex-direction:column;justify-content:center;min-width:0}.ls .h .f b{font-size:10pt}.ls .h .f span{font-size:7pt;color:#444}
+.ls .h .p{padding:1mm 4mm;text-align:right;border-left:.2mm solid #bbb;display:flex;flex-direction:column;justify-content:center}.ls .h .p b{font-size:10pt}.ls .h .p span{font-size:6.8pt;color:#444}
+.ls .g{display:grid;grid-template-columns:repeat(3,64mm);grid-auto-rows:27mm;gap:2.5mm 3mm}
+.ls .l{width:64mm;height:27mm;border:.25mm dashed #888;border-radius:2.2mm;display:flex;overflow:hidden}
+.ls .l .b{width:5mm;background:var(--c);color:#fff;display:flex;align-items:center;justify-content:center;flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}.ls .l .b span{writing-mode:vertical-rl;transform:rotate(180deg);font:bold 6.5pt 'Courier New',monospace;letter-spacing:.12em}
+.ls .l .d{flex:1;padding:1.2mm 2mm 1mm;display:flex;flex-direction:column;min-width:0}
+.ls .l .i{font-size:4.6pt;font-weight:bold;letter-spacing:.02em;text-align:center;color:var(--c);white-space:nowrap;overflow:hidden}
+.ls .l svg{width:100%;height:11mm;margin:.8mm 0;display:block}.ls .l .k{font:bold 11pt 'Courier New',monospace;text-align:center;line-height:1.05}
+.ls .l .t{font-size:5.2pt;color:#333;text-align:center;margin-top:.7mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ls .l .t b{color:#000}
+.ls .ft{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;font-size:6pt;color:#777;border-top:.2mm solid #ccc;padding-top:1mm}`;
+/** Nombre y orden del edificio/zona de una ubicación (igual que Conteo): zonas por nombre, luego tipos de lugar. */
+function etqEdif(n) {
+  const l = X.loc[norm(n)] || {}, z = String(l.z || '').trim();
+  if (z) return { n: z, o: 0, i: 0 };
+  const k = CGRP_TIPO.findIndex(r => r[0].test(l.t || ''));
+  return k < 0 ? { n: l.n ? 'Otras' : 'Fuera de la lista', o: 2, i: 0 } : { n: CGRP_TIPO[k][1], o: 1, i: k };
+}
+const etqLimpia = t => String(t || '').replace(/^🔒 ?/, '').trim();
+/** Agrupa las etiquetas: [{edif, fams:[{k, blk, desc, items:[unidades ordenadas por código]}]}]. */
+function etqGrupos(L) {
+  const E = new Map();
+  L.filter(c => c.B).forEach(c => {
+    const e = etqEdif(c.E), g = E.get(e.n) || E.set(e.n, Object.assign({ fams: new Map() }, e)).get(e.n), blk = String(c.D || ''), desc = etqLimpia(c.C), k = blk + (/99$/.test(blk) ? '|' + desc : '');
+    const f = g.fams.get(k) || g.fams.set(k, { k, blk, desc, items: [] }).get(k); f.items.push(c);
+  });
+  return [...E.values()].sort((a, b) => a.o - b.o || (a.o === 0 ? a.n.localeCompare(b.n, 'es', { numeric: true }) : a.i - b.i)).map(g => ({ edif: g.n, fams: [...g.fams.values()].sort((a, b) => String(a.blk).localeCompare(String(b.blk), 'es', { numeric: true }) || a.desc.localeCompare(b.desc, 'es')).map(f => (f.items.sort((a, b) => (a.B > b.B ? 1 : a.B < b.B ? -1 : 0)), f)) }));
+}
+const ET_POR_HOJA = 24;
+const etqHojas = G => G.reduce((a, g) => a + g.fams.reduce((b, f) => b + Math.ceil(f.items.length / ET_POR_HOJA), 0), 0);
 async function printLabels(L) {
   if (!L.length) return;
   let bc = false; try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js'); bc = !!window.JsBarcode; } catch (e) {}
-  const cell = c => { let svg = ''; if (bc) { try { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); JsBarcode(s, c.B, { format: 'CODE128', displayValue: false, height: 34, margin: 0, width: 1.3 }); s.setAttribute('preserveAspectRatio', 'none'); svg = s.outerHTML; } catch (e) {} }
-    return `<td><div class="i">${esc(BASE.cfg.nombre || '')}</div>${svg}<div class="c">${esc(c.B)}</div><div class="d">${esc(c.C.replace(/^🔒 /, ''))} · ${esc(c.E)}</div></td>`; };
-  const rows = []; for (let i = 0; i < L.length; i += 3) rows.push('<tr>' + L.slice(i, i + 3).map(cell).join('') + '<td style="border:0"></td>'.repeat(3 - Math.min(3, L.length - i)) + '</tr>');
-  printHTML(`<div class="lbls"><table>${rows.join('')}</table></div>`);
+  const G = etqGrupos(L), nombre = esc(BASE.cfg.nombre || ''), anio = esc(String((BASE.cfg.periodo || '').match(/\d{4}/) || new Date().getFullYear()));
+  const bar = code => { if (!bc) return ''; try { const sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); JsBarcode(sv, code, { format: 'CODE128', displayValue: false, height: 40, margin: 0, width: 1.3 }); sv.setAttribute('preserveAspectRatio', 'none'); return sv.outerHTML; } catch (e) { return ''; } };
+  const pages = [];
+  G.forEach(g => g.fams.forEach(f => {
+    const col = ET_COL[(parseInt(String(f.blk).slice(0, 2), 10) || 0) % ET_COL.length], n = Math.ceil(f.items.length / ET_POR_HOJA);
+    for (let h = 0; h < n; h++) {
+      const part = f.items.slice(h * ET_POR_HOJA, (h + 1) * ET_POR_HOJA), aulas = [...new Set(part.map(c => c.E))], aT = aulas.length > 6 ? aulas.slice(0, 6).join(', ') + ' +' + (aulas.length - 6) : aulas.join(', ');
+      pages.push(`<div class="pg"><div class="h"><div class="e"><small>INVENTARIO ${anio}</small><b>${esc(g.edif.toUpperCase())}</b></div>
+        <div class="f"><b>${esc(f.blk)} · ${esc(f.desc.toUpperCase())}</b><span>Códigos ${esc(part[0].B)} → ${esc(part[part.length - 1].B.slice(-4))} · ${esc(aT)}</span></div>
+        <div class="p"><b>Hoja ${h + 1} de ${n}</b><span>${fmtN(part.length)} de ${fmtN(f.items.length)} etiquetas</span></div></div>
+        <div class="g">${part.map(c => `<div class="l" style="--c:${col}"><div class="b"><span>${esc(f.blk)}</span></div><div class="d"><div class="i">${nombre}</div>${bar(c.B)}<div class="k">${esc(c.B)}</div><div class="t">${esc(etqLimpia(c.C))} · <b>${esc(c.E)}</b></div></div></div>`).join('')}</div>
+        <div class="ft"><span>${nombre} · Etiquetas para troquel · 64 × 27 mm · 3 × 8 · carta</span><span>${esc(g.edif)} › Familia ${esc(f.blk)} › Hoja ${h + 1}/${n}</span></div></div>`);
+    }
+  }));
+  $('#pageStyle').textContent = '@page{size:letter;margin:8mm}';
+  $('#print').innerHTML = `<style>${ETQ_CSS}</style><div class="ls">${pages.join('')}</div>`;
+  setTimeout(() => { window.print(); }, 350);
 }
+/** Ventana para imprimir por edificio y familia: se marcan las que se quieren y se ve cuántas hojas salen. */
+UI.etq = UI.etq || { off: {}, conserva: false };
+function etqLista() { return R.cod.filter(c => c.B && (UI.etq.conserva || c.R !== 'Conservado')); }
+function etqModal() {
+  const L = etqLista(), G = etqGrupos(L), off = UI.etq.off;
+  const key = (g, f) => g.edif + '|' + f.k;
+  const sel = G.flatMap(g => g.fams.filter(f => !off[key(g, f)]).map(f => ({ g, f })));
+  const nEt = sel.reduce((a, x) => a + x.f.items.length, 0), nH = sel.reduce((a, x) => a + Math.ceil(x.f.items.length / ET_POR_HOJA), 0);
+  modal(`<h2>🏷 Imprimir etiquetas por edificio y familia</h2>
+    <p class="hint" style="margin:0 0 8px">Cada edificio empieza en hoja nueva y cada hoja lleva una sola familia, de menor a mayor código. Tamaño carta, 24 etiquetas por hoja.</p>
+    <label class="row hint" style="gap:6px;margin-bottom:8px"><input type="checkbox" data-ch="etqCons"${UI.etq.conserva ? ' checked' : ''}> Incluir también los bienes que conservan su etiqueta</label>
+    <div style="max-height:52vh;overflow:auto;border:1px solid var(--sf2);border-radius:8px;padding:6px 10px">${G.map(g => {
+      const hs = g.fams.reduce((a, f) => a + (off[key(g, f)] ? 0 : Math.ceil(f.items.length / ET_POR_HOJA)), 0), todas = g.fams.every(f => !off[key(g, f)]);
+      return `<div class="row" style="gap:8px;margin-top:8px;font-weight:700"><input type="checkbox" data-ch="etqEd" data-e="${esc(g.edif)}"${todas ? ' checked' : ''}><span style="flex:1">${esc(g.edif)}</span><span class="hint" style="font-weight:400">${fmtN(hs)} hojas</span></div>` + g.fams.map(f => `<label class="row" style="gap:8px;padding-left:24px;font-size:13px"><input type="checkbox" data-ch="etqFam" data-e="${esc(g.edif)}" data-k="${esc(f.k)}"${off[key(g, f)] ? '' : ' checked'}><b class="mono" style="min-width:42px">${esc(f.blk)}</b><span style="flex:1">${esc(f.desc)}</span><span class="hint">${fmtN(f.items.length)} etiq · ${Math.ceil(f.items.length / ET_POR_HOJA)} h</span></label>`).join('');
+    }).join('') || '<div class="hint">No hay etiquetas por imprimir.</div>'}</div>
+    <div class="acts"><button class="btn" data-close type="button">Cerrar</button><button class="btn pri" type="button" data-act="etqImp"${nEt ? '' : ' disabled'}>🖨 Imprimir ${fmtN(nEt)} etiquetas · ${fmtN(nH)} hojas</button></div>`);
+}
+INP.etqCons = el => { UI.etq.conserva = el.checked; etqModal(); };
+INP.etqEd = el => { const G = etqGrupos(etqLista()).find(g => g.edif === el.dataset.e); if (G) G.fams.forEach(f => { const k = G.edif + '|' + f.k; if (el.checked) delete UI.etq.off[k]; else UI.etq.off[k] = 1; }); etqModal(); };
+INP.etqFam = el => { const k = el.dataset.e + '|' + el.dataset.k; if (el.checked) delete UI.etq.off[k]; else UI.etq.off[k] = 1; etqModal(); };
+ACT.etqModal = () => etqModal();
+ACT.etqImp = () => { const G = etqGrupos(etqLista()), off = UI.etq.off, keep = new Set(); G.forEach(g => g.fams.forEach(f => { if (!off[g.edif + '|' + f.k]) f.items.forEach(c => keep.add(c)); })); closeModal(); printLabels([...keep]); };
