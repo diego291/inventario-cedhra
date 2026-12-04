@@ -26,6 +26,7 @@
   --b:#6FCB93; --r:#E8C25A; --m:#F08A8A; --shadow:none; color-scheme:dark }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
+body.rotor #refUse,body.rotor #refLoc,body.rotor [data-use],body.rotor #sgFab{display:none!important}
 body{background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:15px;line-height:1.45}
 .mono,code{font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -357,14 +358,14 @@ input.ocr-fill{border-color:var(--ok)!important;box-shadow:0 0 0 2px var(--ok-bg
     <button type="button" class="ubtn" id="btnUser" hidden><span id="uName"></span><small id="uRole"></small></button>
   </div>
   <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="cap" aria-selected="true">Capturar</button>
+    <button role="tab" data-tab="cap" aria-selected="true" id="tabCap">Capturar</button>
     <button role="tab" data-tab="cat" aria-selected="false">Catálogo</button>
     <button role="tab" data-tab="sg" aria-selected="false">SIGES</button>
     <button role="tab" data-tab="refs" aria-selected="false">Referencias</button>
     <button role="tab" data-tab="ficha" aria-selected="false">Ficha</button>
     <button role="tab" data-tab="rot" aria-selected="false">Rotular</button>
     <button role="tab" data-tab="equipo" aria-selected="false" id="tabEquipo" hidden>Equipo<span class="tbadge" id="eqBadge" hidden></span></button>
-    <button role="tab" data-tab="avance" aria-selected="false">Avance</button>
+    <button role="tab" data-tab="avance" aria-selected="false" id="tabAvance">Avance</button>
   </nav>
 </header>
 
@@ -556,7 +557,7 @@ input.ocr-fill{border-color:var(--ok)!important;box-shadow:0 0 0 2px var(--ok-bg
         <div style="display:flex;flex-direction:column;gap:10px">
           <div class="grid3">
             <label class="f"><span>Nombre completo</span><input type="text" id="nuNombre" placeholder="Nombre y apellido"></label>
-            <label class="f"><span>Rol</span><select id="nuRol"><option>Contador</option><option>Supervisor</option><option>Administrador</option></select></label>
+            <label class="f"><span>Rol</span><select id="nuRol"><option>Contador</option><option>Rotulador</option><option>Supervisor</option><option>Administrador</option></select></label>
             <label class="f"><span>Dispositivos permitidos</span><input type="number" id="nuMax" min="1" max="10" value="1"></label>
           </div>
           <label class="f"><span>Acceso válido hasta (opcional)</span><input type="datetime-local" id="nuVence"></label>

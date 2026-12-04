@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.37.5';
+var NUCLEO_VERSION = '9.38.0';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -14,7 +14,9 @@ var SH = { REG:'REGISTROS', UB:'UBICACIONES', CAT:'CATALOGO', INV:'INVENTARIO_AN
 var NREG = 28, NUB = 13, NUSR = 11, NLOG = 7;
 var USR_HEAD = ['ID', 'Nombre', 'Rol', 'Estado', 'Vence', 'Máx. dispositivos', 'Dispositivos (no editar)', 'Solicitudes (no editar)', 'Código cifrado (no editar)', 'Versión', 'Último acceso'];
 var LOG_HEAD = ['Fecha', 'Usuario', 'Rol', 'Acción', 'Registro', 'Detalle', 'Dispositivo'];
-var ROLES = { 'Contador': 1, 'Supervisor': 2, 'Administrador': 3 };
+var ROLES = { 'Contador': 1, 'Rotulador': 1, 'Supervisor': 2, 'Administrador': 3 };
+/** El rol Rotulador solo consulta (catálogo, referencias, fichas) y rotula: no agrega, edita ni quita registros ni ubicaciones. */
+function noRotulador_(u) { if (u && u.rol === 'Rotulador') throw valErr_('El rol Rotulador no puede agregar, editar ni quitar registros.'); return u; }
 var FOTOS_DIR = 'Fotos conteo', IMG_DIR = 'Imagenes catalogo', BACKUP_DIR = 'Respaldos', BACKUP_KEEP = 30;
 var MAX_BORRADOS_HORA = 10;
 
@@ -522,7 +524,7 @@ function api_setRef(tok, id, on, nota) {
 }
 
 function api_saveRow(tok, o) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   if (!o || !o.id || !o.ubic) throw valErr_('Registro incompleto');
   if (!/^[A-Za-z0-9_-]{4,40}$/.test(String(o.id))) throw valErr_('Identificador no válido');
   if ((o.fotos || []).some(function (f) { return /^local:/.test(String(f.id)); })) throw new Error('Fotos pendientes de subir');
@@ -555,7 +557,7 @@ function api_saveRow(tok, o) {
   });
 }
 function api_deleteRow(tok, id) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   return withLock_(function () {
     var sh = regSheet_(), idx = findRow_(sh, id);
     if (idx < 0) return { ok: true, id: id };
@@ -577,7 +579,7 @@ function api_deleteRow(tok, id) {
   });
 }
 function api_restoreRow(tok, id) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   return withLock_(function () {
     var sh = regSheet_(), idx = findRow_(sh, id);
     if (idx < 0) throw valErr_('No se encontró el registro.');
@@ -601,7 +603,7 @@ function findLoc_(sh, name) {
   return -1;
 }
 function api_addLoc(tok, o) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   var name = String(o.n || '').trim().toUpperCase().slice(0, 120);
   if (name.length < 2) throw valErr_('Nombre de ubicación vacío');
   return withLock_(function () {
@@ -617,7 +619,7 @@ function api_addLoc(tok, o) {
   });
 }
 function api_setLoc(tok, name, patch) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   return withLock_(function () {
     var sh = ubSheet_(), r = findLoc_(sh, name);
     var cerr = r > 0 && norm_(sh.getRange(r, 10).getValue()) === 'SI';
@@ -642,7 +644,7 @@ function api_setLoc(tok, name, patch) {
  * Estados (columna Terminada): vacío = en proceso · "Revisión" = el contador pidió revisión · "Sí" = cerrada por un supervisor.
  * Columna 13 guarda el último ciclo: {sol:{por,uid,t,nota}, ate:{por,t}, res:{tipo,por,t,nota}}. */
 function api_revision(tok, name, accion, nota) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   return withLock_(function () {
     var sh = ubSheet_(), r = findLoc_(sh, name);
     if (r < 0) throw valErr_('No existe la ubicación ' + name + '.');
@@ -690,7 +692,7 @@ function revisionSet_(sh, r, u, name, accion, nota) {
 
 /* ================= FOTOS E IMÁGENES ================= */
 function api_uploadPhoto(tok, b64, name) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   if (String(b64 || '').length > 14000000) throw valErr_('La foto es demasiado grande.');
   var folder = fotosFolder_();
   var clean = String(name || 'foto.jpg').replace(/[\/\\:*?"<>|#%]+/g, '-').slice(0, 120);
@@ -707,7 +709,7 @@ function api_uploadPhoto(tok, b64, name) {
  *  Sube la imagen convertida a Documento (Drive hace el OCR), exporta el texto y borra el archivo temporal.
  *  Usa los permisos que ya tiene el proyecto (drive + external_request). */
 function api_ocrPlaca(tok, b64) {
-  auth_(tok);
+  noRotulador_(auth_(tok));
   b64 = String(b64 || '').replace(/^data:image\/\w+;base64,/, '');
   if (!b64) throw valErr_('Falta la foto.');
   if (b64.length > 14000000) throw valErr_('La foto es demasiado grande.');
@@ -2599,6 +2601,25 @@ function rotEstado_(u) {
     return { u: str_(r[0]), t: ms_(r[1]), por: str_(r[2]), n: tot, hechos: hechos, activos: Object.keys(act).map(function (p) { return { p: p, n: act[p] }; }), notas: u.lvl >= 2 ? notas : notas.length };
   });
   return { ubics: out, now: now, yo: u.id };
+}
+/** Gestión: quién está rotulando qué ahora (reservas vigentes) y qué ha escrito cada persona. Una fila por persona + ubicación + grupo del plan. */
+function api_g_rotQuien(tok) {
+  auth_(tok, 'Supervisor');
+  var now = Date.now(), av = rotAvRows_(), pl = {}, out = {};
+  gRows_(GS.ROP).forEach(function (r) { var k = norm_(r[0]); if (!k) return; var ix = {}; rotGrupos_(r).forEach(function (g) { g.c.forEach(function (c) { ix[c] = g; }); }); pl[k] = { u: str_(r[0]), ix: ix }; });
+  av.forEach(function (a) {
+    if (a.c.indexOf('GRP:') === 0 || !a.pid) return;
+    var P = pl[norm_(a.u)], g = P && P.ix[a.c]; if (!g) return;
+    var viva = a.e === 'reservado' && now - a.t < ROT_RESERVA_MS, hecho = a.e === 'escrito' || a.e === 'verificado';
+    if (!viva && !hecho) return;
+    var key = a.pid + '|' + P.u + '|' + g.k, o = out[key];
+    if (!o) o = out[key] = { pid: a.pid, p: a.p, u: P.u, d: g.d || '', b: g.b || '', a: g.a || 'escribir', res: 0, esc: 0, desde: '', hasta: '', ult: 0 };
+    if (viva) { o.res++; if (!o.desde || a.c < o.desde) o.desde = a.c; if (!o.hasta || a.c > o.hasta) o.hasta = a.c; }
+    if (hecho) o.esc++;
+    if (a.t > o.ult) o.ult = a.t;
+  });
+  var filas = Object.keys(out).map(function (k) { return out[k]; }).sort(function (x, y) { return (y.res > 0) - (x.res > 0) || y.ult - x.ult; });
+  return { now: now, filas: filas.slice(0, 400) };
 }
 function api_rot_estado(tok) { var u = auth_(tok); return rotEstado_(u); }
 /** Plan de una ubicación + avance de sus códigos. */

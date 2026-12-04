@@ -1137,6 +1137,25 @@ function rotEstado_(u) {
   });
   return { ubics: out, now: now, yo: u.id };
 }
+/** Gestión: quién está rotulando qué ahora (reservas vigentes) y qué ha escrito cada persona. Una fila por persona + ubicación + grupo del plan. */
+function api_g_rotQuien(tok) {
+  auth_(tok, 'Supervisor');
+  var now = Date.now(), av = rotAvRows_(), pl = {}, out = {};
+  gRows_(GS.ROP).forEach(function (r) { var k = norm_(r[0]); if (!k) return; var ix = {}; rotGrupos_(r).forEach(function (g) { g.c.forEach(function (c) { ix[c] = g; }); }); pl[k] = { u: str_(r[0]), ix: ix }; });
+  av.forEach(function (a) {
+    if (a.c.indexOf('GRP:') === 0 || !a.pid) return;
+    var P = pl[norm_(a.u)], g = P && P.ix[a.c]; if (!g) return;
+    var viva = a.e === 'reservado' && now - a.t < ROT_RESERVA_MS, hecho = a.e === 'escrito' || a.e === 'verificado';
+    if (!viva && !hecho) return;
+    var key = a.pid + '|' + P.u + '|' + g.k, o = out[key];
+    if (!o) o = out[key] = { pid: a.pid, p: a.p, u: P.u, d: g.d || '', b: g.b || '', a: g.a || 'escribir', res: 0, esc: 0, desde: '', hasta: '', ult: 0 };
+    if (viva) { o.res++; if (!o.desde || a.c < o.desde) o.desde = a.c; if (!o.hasta || a.c > o.hasta) o.hasta = a.c; }
+    if (hecho) o.esc++;
+    if (a.t > o.ult) o.ult = a.t;
+  });
+  var filas = Object.keys(out).map(function (k) { return out[k]; }).sort(function (x, y) { return (y.res > 0) - (x.res > 0) || y.ult - x.ult; });
+  return { now: now, filas: filas.slice(0, 400) };
+}
 function api_rot_estado(tok) { var u = auth_(tok); return rotEstado_(u); }
 /** Plan de una ubicación + avance de sus códigos. */
 function api_rot_ubic(tok, ubic) {

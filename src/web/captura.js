@@ -1281,6 +1281,7 @@ function rotNota(g,t){
 }
 addEventListener('online',()=>{ if(ROT.pend.length) rotFlush(); });
 function showTab(t){
+  if(ME&&ME.rol==='Rotulador'&&(t==='cap'||t==='avance')) t='rot';   // rol Rotulador: solo consulta y rotula
   $$('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));
   ['cap','cat','sg','refs','ficha','rot','equipo','avance'].forEach(x=>$('#tab-'+x).hidden=x!==t);
   LS.set('tab',t); renderAll(); sgFabShow();
@@ -1398,6 +1399,9 @@ function setMe(me){
   $('#selCont').innerHTML=`<option>${esc(me.nombre)}</option>`; $('#selCont').value=me.nombre;
   $('#btnUser').hidden=false; $('#uName').textContent=me.nombre.split(' ').slice(0,2).join(' ');
   $('#uRole').textContent=me.rol+(me.vence?' · hasta '+new Date(me.vence).toLocaleTimeString('es-SV',{hour:'2-digit',minute:'2-digit'}):'');
+  const rotor = me.rol==='Rotulador'; document.body.classList.toggle('rotor',rotor);
+  $('#tabCap').hidden = rotor; $('#tabAvance').hidden = rotor;
+  if(rotor && (!$('#tab-cap').hidden || !$('#tab-avance').hidden)) showTab('rot');
   $('#tabEquipo').hidden = (me.lvl||1)<3;
   $('#btnBell').hidden = (me.lvl||1)<2;
   $('#cardExport').hidden = (me.lvl||1)<2;
@@ -1496,7 +1500,7 @@ function renderEquipo(){
     return `<div class="ucard${u.estado!=='Activo'?' off':''}" data-uid="${esc(u.id)}">
       <div class="top"><b>${esc(u.nombre)}</b>${me?'<span class="chip info">Usted</span>':''}${st}<span class="spacer"></span><span class="hint">Último ingreso: ${u.ultimo?fdt(u.ultimo):'nunca'}</span></div>
       <div class="grid3">
-        <label class="f"><span>Rol</span><select data-f="rol" ${me?'disabled':''}>${['Contador','Supervisor','Administrador'].map(r=>`<option${r===u.rol?' selected':''}>${r}</option>`).join('')}</select></label>
+        <label class="f"><span>Rol</span><select data-f="rol" ${me?'disabled':''}>${['Contador','Rotulador','Supervisor','Administrador'].map(r=>`<option${r===u.rol?' selected':''}>${r}</option>`).join('')}</select></label>
         <label class="f"><span>Dispositivos permitidos</span><input type="number" min="1" max="10" data-f="max" value="${u.max}"></label>
         <label class="f"><span>Acceso hasta</span><input type="datetime-local" data-f="vence" value="${toLocalInput(u.vence)}"></label>
       </div>
@@ -1516,7 +1520,7 @@ function renderEquipo(){
   const lg=(ADM.log||[]).filter(r=>!q||norm(r.join(' ')).includes(q));
   $('#eqLog').innerHTML=lg.map(r=>`<div class="logi${/BLOQUEO|fallido/i.test(r[3])?' alert':''}"><div class="h"><b class="a">${esc(r[3])}</b><span>${esc(r[1])}</span><span class="hint">${esc(r[0])}</span></div>${r[5]||r[4]?`<div class="d">${esc(r[5])}${r[4]?' · <span class="mono">'+esc(r[4])+'</span>':''}</div>`:''}</div>`).join('')||'<div class="empty">Sin acciones.</div>';
 }
-const ROLEORD={Contador:1,Supervisor:2,Administrador:3};
+const ROLEORD={Contador:1,Rotulador:1,Supervisor:2,Administrador:3};
 function wireEquipo(){
   $('#eqBajas').onchange=renderEquipo; $('#eqLogQ').oninput=renderEquipo;
   $('#tab-equipo').addEventListener('click', async e=>{

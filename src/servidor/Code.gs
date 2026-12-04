@@ -12,7 +12,9 @@ var SH = { REG:'REGISTROS', UB:'UBICACIONES', CAT:'CATALOGO', INV:'INVENTARIO_AN
 var NREG = 28, NUB = 13, NUSR = 11, NLOG = 7;
 var USR_HEAD = ['ID', 'Nombre', 'Rol', 'Estado', 'Vence', 'Máx. dispositivos', 'Dispositivos (no editar)', 'Solicitudes (no editar)', 'Código cifrado (no editar)', 'Versión', 'Último acceso'];
 var LOG_HEAD = ['Fecha', 'Usuario', 'Rol', 'Acción', 'Registro', 'Detalle', 'Dispositivo'];
-var ROLES = { 'Contador': 1, 'Supervisor': 2, 'Administrador': 3 };
+var ROLES = { 'Contador': 1, 'Rotulador': 1, 'Supervisor': 2, 'Administrador': 3 };
+/** El rol Rotulador solo consulta (catálogo, referencias, fichas) y rotula: no agrega, edita ni quita registros ni ubicaciones. */
+function noRotulador_(u) { if (u && u.rol === 'Rotulador') throw valErr_('El rol Rotulador no puede agregar, editar ni quitar registros.'); return u; }
 var FOTOS_DIR = 'Fotos conteo', IMG_DIR = 'Imagenes catalogo', BACKUP_DIR = 'Respaldos', BACKUP_KEEP = 30;
 var MAX_BORRADOS_HORA = 10;
 
@@ -520,7 +522,7 @@ function api_setRef(tok, id, on, nota) {
 }
 
 function api_saveRow(tok, o) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   if (!o || !o.id || !o.ubic) throw valErr_('Registro incompleto');
   if (!/^[A-Za-z0-9_-]{4,40}$/.test(String(o.id))) throw valErr_('Identificador no válido');
   if ((o.fotos || []).some(function (f) { return /^local:/.test(String(f.id)); })) throw new Error('Fotos pendientes de subir');
@@ -553,7 +555,7 @@ function api_saveRow(tok, o) {
   });
 }
 function api_deleteRow(tok, id) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   return withLock_(function () {
     var sh = regSheet_(), idx = findRow_(sh, id);
     if (idx < 0) return { ok: true, id: id };
@@ -575,7 +577,7 @@ function api_deleteRow(tok, id) {
   });
 }
 function api_restoreRow(tok, id) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   return withLock_(function () {
     var sh = regSheet_(), idx = findRow_(sh, id);
     if (idx < 0) throw valErr_('No se encontró el registro.');
@@ -599,7 +601,7 @@ function findLoc_(sh, name) {
   return -1;
 }
 function api_addLoc(tok, o) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   var name = String(o.n || '').trim().toUpperCase().slice(0, 120);
   if (name.length < 2) throw valErr_('Nombre de ubicación vacío');
   return withLock_(function () {
@@ -615,7 +617,7 @@ function api_addLoc(tok, o) {
   });
 }
 function api_setLoc(tok, name, patch) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   return withLock_(function () {
     var sh = ubSheet_(), r = findLoc_(sh, name);
     var cerr = r > 0 && norm_(sh.getRange(r, 10).getValue()) === 'SI';
@@ -640,7 +642,7 @@ function api_setLoc(tok, name, patch) {
  * Estados (columna Terminada): vacío = en proceso · "Revisión" = el contador pidió revisión · "Sí" = cerrada por un supervisor.
  * Columna 13 guarda el último ciclo: {sol:{por,uid,t,nota}, ate:{por,t}, res:{tipo,por,t,nota}}. */
 function api_revision(tok, name, accion, nota) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   return withLock_(function () {
     var sh = ubSheet_(), r = findLoc_(sh, name);
     if (r < 0) throw valErr_('No existe la ubicación ' + name + '.');
@@ -688,7 +690,7 @@ function revisionSet_(sh, r, u, name, accion, nota) {
 
 /* ================= FOTOS E IMÁGENES ================= */
 function api_uploadPhoto(tok, b64, name) {
-  var u = auth_(tok);
+  var u = noRotulador_(auth_(tok));
   if (String(b64 || '').length > 14000000) throw valErr_('La foto es demasiado grande.');
   var folder = fotosFolder_();
   var clean = String(name || 'foto.jpg').replace(/[\/\\:*?"<>|#%]+/g, '-').slice(0, 120);
@@ -705,7 +707,7 @@ function api_uploadPhoto(tok, b64, name) {
  *  Sube la imagen convertida a Documento (Drive hace el OCR), exporta el texto y borra el archivo temporal.
  *  Usa los permisos que ya tiene el proyecto (drive + external_request). */
 function api_ocrPlaca(tok, b64) {
-  auth_(tok);
+  noRotulador_(auth_(tok));
   b64 = String(b64 || '').replace(/^data:image\/\w+;base64,/, '');
   if (!b64) throw valErr_('Falta la foto.');
   if (b64.length > 14000000) throw valErr_('La foto es demasiado grande.');
