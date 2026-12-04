@@ -11,7 +11,7 @@
  *   G_ETIQUETADO  → códigos ya etiquetados por ubicación (para avisar si algo cambia)
  */
 var GS = { CFG: 'G_CONFIG', REG: 'G_REGLAS', CAT: 'G_CATALOGO', RUB: 'G_RUBROS', EQ: 'G_EQUIVALENCIAS', INV: 'G_INVENTARIO', RESP: 'RESPONSABLES', ACT: 'ACTAS', TXT: 'G_TEXTOS', ETQ: 'G_ETIQUETADO',
-  PER: 'PERSONAS', TRA: 'TRASLADOS', NOT: 'G_NOTAS', PLA: 'G_PLANTILLAS', JUS: 'G_JUSTIFICACIONES', EXT: 'G_CODIGOS_AGREGADOS', CAR: 'G_CARGO_SIGES', DEC: 'G_DECISIONES', FIJ: 'G_CODIGOS_FIJOS' };
+  PER: 'PERSONAS', TRA: 'TRASLADOS', NOT: 'G_NOTAS', PLA: 'G_PLANTILLAS', JUS: 'G_JUSTIFICACIONES', EXT: 'G_CODIGOS_AGREGADOS', CAR: 'G_CARGO_SIGES', DEC: 'G_DECISIONES', FIJ: 'G_CODIGOS_FIJOS', ROP: 'G_ROTULADO_PLAN', ROA: 'G_ROTULADO_AVANCE' };
 var G_HEAD = {
   G_CONFIG: ['Clave', 'Valor', 'Qué es'],
   G_REGLAS: ['Tipo', 'Valor 1', 'Valor 2', 'Nota'],
@@ -31,7 +31,9 @@ var G_HEAD = {
   G_DECISIONES: ['Clave', 'Decisión', 'Nota', 'Por', 'Fecha'],
   G_CODIGOS_FIJOS: ['Clave', 'Código', 'Bloque', 'Ubicación', 'Por', 'Fecha'],
   G_TEXTOS: ['Clave', 'Texto', 'Para qué sirve'],
-  G_ETIQUETADO: ['Ubicación', 'Fecha', 'Por', 'Códigos (no editar)']
+  G_ETIQUETADO: ['Ubicación', 'Fecha', 'Por', 'Códigos (no editar)'],
+  G_ROTULADO_PLAN: ['Ubicación', 'Fecha', 'Por', 'Bienes', 'Plan (no editar)'],
+  G_ROTULADO_AVANCE: ['Ubicación', 'Código', 'Estado', 'Persona ID', 'Persona', 'Fecha (ms)', 'Nota']
 };
 var G_CFG_KEYS = [
   ['nombre', 'Nombre de la institución'], ['inst', 'Código de institución principal'], ['otrasInst', 'Otros códigos de institución (separados por coma, máximo 2 como en el Excel)'],
@@ -78,6 +80,8 @@ function gSheet_(name) {
     }
     if (name === GS.TXT) sh.getRange(2, 1, G_TEXTOS_DEF.length, 3).setValues(G_TEXTOS_DEF);
     if (name === GS.INV) sh.getRange('A:H').setNumberFormat('@');
+    if (name === GS.ROA) sh.getRange('A:E').setNumberFormat('@');
+    if (name === GS.ROP) sh.getRange('A:A').setNumberFormat('@');
     if ([GS.CAT, GS.RUB, GS.REG, GS.RESP, GS.EQ, GS.PER, GS.PLA, GS.EXT, GS.CAR].indexOf(name) >= 0) sh.getRange(1, 1, sh.getMaxRows(), head.length).setNumberFormat('@');
   } else if (name === GS.RESP || name === GS.ACT) {   // hojas creadas por la versión 5: agrega la columna nueva
     var hd = G_HEAD[name], n = hd.length;
@@ -1046,5 +1050,175 @@ function api_g_fijarQuitar(tok, keys) {
     gSheet_(GS.FIJ); gWrite_(GS.FIJ, rows);
     log_(u, 'Gestión: liberar códigos fijados', '', (antes - rows.length) + ' código(s)', u.dev);
     return { ok: true, fij: gFij_() };
+  });
+}
+
+/* ======================================================================
+ * VERSIÓN 9.37 · ROTULADO: guía para escribir los códigos en físico, por aula.
+ *   G_ROTULADO_PLAN     → plan publicado por Gestión (grupos de bienes iguales con sus códigos fijados)
+ *   G_ROTULADO_AVANCE   → una fila por código (reservado / escrito / verificado) y por nota de grupo (GRP:…)
+ * Reglas: un código solo lo recibe una persona a la vez (reserva con candado de documento, vence a las 3 horas);
+ * quien rotula ve únicamente sus códigos, así dos personas en la misma aula nunca repiten un número.
+ * ====================================================================== */
+var ROT_RESERVA_MS = 3 * 3600 * 1000, ROT_TRAMO = 10;
+function rotPlanFila_(ubic) {
+  var k = norm_(ubic), rows = gRows_(GS.ROP);
+  for (var i = 0; i < rows.length; i++) if (norm_(rows[i][0]) === k) return { row: i, r: rows[i] };
+  return null;
+}
+function rotGrupos_(r) { return json_(str_(r[4]), []); }
+function rotAvRows_() {
+  return gRows_(GS.ROA).filter(function (r) { return str_(r[0]).trim(); }).map(function (r) {
+    return { u: str_(r[0]).trim(), c: str_(r[1]).trim(), e: str_(r[2]).trim(), pid: str_(r[3]).trim(), p: str_(r[4]), t: ms_(r[5]), n: str_(r[6]) };
+  });
+}
+/** Una reserva vencida cuenta como libre. */
+function rotVivo_(a, now) { return a && (a.e !== 'reservado' || now - a.t < ROT_RESERVA_MS) && a.e !== 'libre'; }
+function rotValida_(grupos) {
+  if (!(grupos instanceof Array) || grupos.length > 400) throw valErr_('Plan no válido.');
+  return grupos.map(function (g, i) {
+    var cs = (g.c || []).map(function (c) { return String(c || '').trim().toUpperCase(); });
+    cs.forEach(function (c) { if (!/^\d{5}-\d{4}-\d{4}$/.test(c)) throw valErr_('Código no válido en el plan: ' + c); });
+    if (!cs.length) throw valErr_('Grupo sin códigos.');
+    var o = { k: String(g.k || ('g' + i)).slice(0, 60), b: String(g.b || '').slice(0, 10), d: String(g.d || '').slice(0, 90), q: String(g.q || '').slice(0, 20),
+      a: ['escribir', 'verificar', 'cambiar'].indexOf(g.a) >= 0 ? g.a : 'escribir', m: g.m ? 1 : 0, f: String(g.f || '').slice(0, 80), c: cs };
+    if (g.p && typeof g.p === 'object') { o.p = {}; Object.keys(g.p).forEach(function (c) { o.p[c] = String(g.p[c] || '').slice(0, 40); }); }
+    if (g.s && typeof g.s === 'object') { o.s = {}; Object.keys(g.s).forEach(function (c) { o.s[c] = String(g.s[c] || '').slice(0, 60); }); }
+    return o;
+  });
+}
+/** Gestión publica el plan de rotulado. ubics = [{u, groups:[{k,b,d,q,a,m,f,c:[códigos],p:{código:anterior}}]}]. */
+function api_g_rotPublicar(tok, ubics, reemplazarTodo) {
+  var u = auth_(tok, 'Supervisor');
+  if (!(ubics instanceof Array) || !ubics.length || ubics.length > 300) throw valErr_('No hay ubicaciones que publicar.');
+  return withLock_(function () {
+    var rows = gRows_(GS.ROP).map(function (r) { return [str_(r[0]), r[1], str_(r[2]), r[3], str_(r[4])]; }), at = {}, now = new Date(), nb = 0, nu = 0;
+    rows.forEach(function (r, i) { at[norm_(r[0])] = i; });
+    var keep = {};
+    ubics.forEach(function (x) {
+      var name = String((x && x.u) || '').trim().slice(0, 80); if (!name) return;
+      var gr = rotValida_(x.groups || []), n = 0; gr.forEach(function (g) { n += g.c.length; });
+      var js = JSON.stringify(gr);
+      if (js.length > 48000) throw valErr_('El plan de ' + name + ' es demasiado grande (' + js.length + ' caracteres).');
+      var row = [name, now, u.nombre, n, js];
+      keep[norm_(name)] = 1;
+      if (at[norm_(name)] != null) rows[at[norm_(name)]] = row; else { rows.push(row); at[norm_(name)] = rows.length - 1; }
+      nb += n; nu++;
+    });
+    if (reemplazarTodo) rows = rows.filter(function (r) { return keep[norm_(r[0])]; });
+    gSheet_(GS.ROP); gWrite_(GS.ROP, rows, ['@', 'dd/mm/yyyy hh:mm', '@', '0', '@']);
+    log_(u, 'Rotulado: publicar plan', '', nu + ' ubicación(es) · ' + nb + ' bienes', u.dev);
+    return rotEstado_(u);
+  });
+}
+/** Gestión quita el plan de una ubicación y borra su avance (para empezar de cero). */
+function api_g_rotQuitar(tok, ubic) {
+  var u = auth_(tok, 'Supervisor'), k = norm_(ubic);
+  return withLock_(function () {
+    var rows = gRows_(GS.ROP).filter(function (r) { return norm_(r[0]) !== k; });
+    gSheet_(GS.ROP); gWrite_(GS.ROP, rows, ['@', 'dd/mm/yyyy hh:mm', '@', '0', '@']);
+    var av = gRows_(GS.ROA).filter(function (r) { return norm_(r[0]) !== k; });
+    gSheet_(GS.ROA); gWrite_(GS.ROA, av, ['@', '@', '@', '@', '@', '0', '@']);
+    log_(u, 'Rotulado: quitar plan', '', ubic, u.dev);
+    return rotEstado_(u);
+  });
+}
+function rotEstado_(u) {
+  var now = Date.now(), av = rotAvRows_(), por = {};
+  av.forEach(function (a) { var k = norm_(a.u); (por[k] = por[k] || []).push(a); });
+  var out = gRows_(GS.ROP).filter(function (r) { return str_(r[0]).trim(); }).map(function (r) {
+    var k = norm_(r[0]), A = por[k] || [], map = {}, tot = 0, grupos = rotGrupos_(r), codes = {};
+    grupos.forEach(function (g) { g.c.forEach(function (c) { codes[c] = 1; tot++; }); });
+    A.forEach(function (a) { if (codes[a.c]) map[a.c] = a; });
+    var hechos = 0, act = {}, notas = [];
+    Object.keys(map).forEach(function (c) { var a = map[c]; if (a.e === 'escrito' || a.e === 'verificado') { hechos++; } else if (a.e === 'reservado' && now - a.t < ROT_RESERVA_MS) act[a.p] = (act[a.p] || 0) + 1; });
+    A.forEach(function (a) { if (a.c.indexOf('GRP:') === 0) notas.push({ k: a.c.split(':')[1], e: a.e, p: a.p, t: a.t, n: a.n }); });
+    return { u: str_(r[0]), t: ms_(r[1]), por: str_(r[2]), n: tot, hechos: hechos, activos: Object.keys(act).map(function (p) { return { p: p, n: act[p] }; }), notas: u.lvl >= 2 ? notas : notas.length };
+  });
+  return { ubics: out, now: now, yo: u.id };
+}
+function api_rot_estado(tok) { var u = auth_(tok); return rotEstado_(u); }
+/** Plan de una ubicación + avance de sus códigos. */
+function api_rot_ubic(tok, ubic) {
+  var u = auth_(tok), f = rotPlanFila_(ubic);
+  if (!f) throw valErr_('Esa ubicación no tiene plan de rotulado. Pida al encargado que lo publique.');
+  var now = Date.now(), k = norm_(ubic), av = {}, notas = [];
+  rotAvRows_().forEach(function (a) {
+    if (norm_(a.u) !== k) return;
+    if (a.c.indexOf('GRP:') === 0) { notas.push({ k: a.c.split(':')[1], e: a.e, p: a.p, t: a.t, n: a.n }); return; }
+    if (rotVivo_(a, now)) av[a.c] = { e: a.e, pid: a.pid, p: a.p, t: a.t };
+  });
+  return { u: str_(f.r[0]), t: ms_(f.r[1]), groups: rotGrupos_(f.r), av: av, notas: notas, yo: u.id, now: now };
+}
+/** Escribe o actualiza filas de avance (clave ubicación + código). items = [[ubic, código, estado, pid, persona, ms, nota]]. Llamar dentro del candado. */
+function rotUpsert_(items) {
+  if (!items.length) return;
+  var sh = gSheet_(GS.ROA), last = sh.getLastRow(), at = {};
+  if (last >= 2) sh.getRange(2, 1, last - 1, 2).getValues().forEach(function (r, i) { at[norm_(r[0]) + '|' + str_(r[1]).trim()] = i + 2; });
+  var nuevos = [];
+  items.forEach(function (it) {
+    var key = norm_(it[0]) + '|' + it[1];
+    if (at[key]) sh.getRange(at[key], 1, 1, 7).setValues([it]); else nuevos.push(it);
+  });
+  if (nuevos.length) {
+    var need = last + nuevos.length - sh.getMaxRows();
+    if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need);
+    var rg = sh.getRange(Math.max(last, 1) + 1, 1, nuevos.length, 7);
+    rg.setNumberFormats(nuevos.map(function () { return ['@', '@', '@', '@', '@', '0', '@']; }));
+    rg.setValues(nuevos);
+  }
+}
+/** Reserva los siguientes códigos libres de un grupo para quien los pide. Si ya tiene reservados sin escribir, devuelve esos. */
+function api_rot_tomar(tok, ubic, gk, cant) {
+  var u = auth_(tok);
+  cant = Math.max(1, Math.min(40, Number(cant) || ROT_TRAMO));
+  return withLock_(function () {
+    var f = rotPlanFila_(ubic); if (!f) throw valErr_('Esa ubicación no tiene plan de rotulado.');
+    var g = rotGrupos_(f.r).filter(function (x) { return x.k === String(gk); })[0]; if (!g) throw valErr_('Ese grupo ya no existe en el plan.');
+    var now = Date.now(), k = norm_(ubic), av = {};
+    rotAvRows_().forEach(function (a) { if (norm_(a.u) === k && a.c.indexOf('GRP:') !== 0) av[a.c] = a; });
+    var mios = g.c.filter(function (c) { var a = av[c]; return a && a.e === 'reservado' && a.pid === u.id && now - a.t < ROT_RESERVA_MS; });
+    if (mios.length) return { codes: mios, nuevos: 0 };
+    var libres = g.c.filter(function (c) { return !rotVivo_(av[c], now); }).slice(0, cant);
+    rotUpsert_(libres.map(function (c) { return [ubic, c, 'reservado', u.id, u.nombre, now, '']; }));
+    return { codes: libres, nuevos: libres.length };
+  });
+}
+/** Marca códigos: escrito / verificado / libre. items = [{c, e}]. Devuelve los que no se pudieron marcar (ya los marcó otra persona). */
+function api_rot_marcar(tok, ubic, items) {
+  var u = auth_(tok);
+  if (!(items instanceof Array) || !items.length || items.length > 200) throw valErr_('Nada que marcar.');
+  return withLock_(function () {
+    var f = rotPlanFila_(ubic); if (!f) throw valErr_('Esa ubicación no tiene plan de rotulado.');
+    var set = {}; rotGrupos_(f.r).forEach(function (g) { g.c.forEach(function (c) { set[c] = 1; }); });
+    var now = Date.now(), k = norm_(ubic), av = {};
+    rotAvRows_().forEach(function (a) { if (norm_(a.u) === k && a.c.indexOf('GRP:') !== 0) av[a.c] = a; });
+    var ok = [], conf = [], rows = [];
+    items.forEach(function (it) {
+      var c = String((it && it.c) || '').trim().toUpperCase(), e = String((it && it.e) || '');
+      if (!set[c]) throw valErr_('El código ' + c + ' no está en el plan de ' + ubic + '.');
+      if (['escrito', 'verificado', 'libre'].indexOf(e) < 0) throw valErr_('Estado no válido.');
+      var a = av[c];
+      if (e === 'libre') {
+        if (a && (a.pid === u.id || u.lvl >= 2)) { rows.push([ubic, c, 'libre', '', '', now, '']); ok.push(c); }
+        return;
+      }
+      if (a && a.pid !== u.id && (a.e === 'escrito' || a.e === 'verificado')) { conf.push({ c: c, p: a.p, e: a.e }); return; }
+      if (e === 'escrito' && a && a.pid !== u.id && a.e === 'reservado' && now - a.t < ROT_RESERVA_MS) { conf.push({ c: c, p: a.p, e: 'reservado' }); return; }
+      rows.push([ubic, c, e, u.id, u.nombre, now, '']); ok.push(c);
+    });
+    rotUpsert_(rows);
+    return { ok: ok, conflictos: conf };
+  });
+}
+/** Anota algo de un grupo para el encargado: «ya tenía código», faltan o sobran bienes. */
+function api_rot_nota(tok, ubic, gk, tipo, cant, texto) {
+  var u = auth_(tok);
+  if (['tenia', 'faltan', 'sobran', 'otro'].indexOf(tipo) < 0) throw valErr_('Tipo de nota no válido.');
+  return withLock_(function () {
+    if (!rotPlanFila_(ubic)) throw valErr_('Esa ubicación no tiene plan de rotulado.');
+    var now = Date.now(), n = Math.max(0, Math.min(999, Number(cant) || 0)), tx = String(texto || '').slice(0, 200);
+    rotUpsert_([[ubic, 'GRP:' + String(gk).slice(0, 60) + ':' + now.toString(36) + Math.floor(Math.random() * 1296).toString(36), tipo, u.id, u.nombre, now, n + '|' + tx]]);
+    return { ok: true };
   });
 }

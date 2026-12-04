@@ -1,0 +1,124 @@
+/* ===================== ROTULADO (v9.37) =====================
+ * Escribir los códigos definitivos en físico, por aula. Aquí se arma el plan (grupos de bienes iguales con los
+ * códigos YA fijados / cargados en SIGES), se publica a las personas que rotulan (pestaña "Rotular" de Captura)
+ * y se sigue el avance: quién lleva qué grupo, qué falta y los avisos. También imprime la guía en papel.
+ */
+TITLES.rotulado = ['Rotulado en físico', 'Plan por aula, avance de quienes escriben los códigos y guía impresa'];
+UI.rot = UI.rot || { est: null, loading: false, q: '', f: '', err: '' };
+/* Astas: la app todavía las numera 1501-0008..0010 pero en SIGES quedaron como 1599-0044..0046. Se rotulan con el código de SIGES. */
+const ROT_MAPA = { '11674-1501-0008': '11674-1599-0044', '11674-1501-0009': '11674-1599-0045', '11674-1501-0010': '11674-1599-0046' };
+const rotClean = s => String(s || '').replace(/^(🔒|↺)\s*/, '').replace(/\s*·\s*tenía etiqueta.*$/, '').trim();
+const rotId = c => String(c.row && c.row.id != null && c.row.id !== '' ? c.row.id : 'x' + (c.row && c.row.ROW));
+/** Arma el plan de una ubicación. Devuelve {groups, listos, pend:[{c, por}]}. */
+function rotPlanDe(u, cg) {
+  const fj = D.fij || {}, dec = D.dec || {}, G = new Map(), pend = [];
+  u.L.forEach(c => {
+    const dd = dec[c.__key] || {}, sob = c.R === 'NUEVO' && dd.d === 'codigo' && dd.n ? dd.n : '';
+    let code = sob || ROT_MAPA[c.B] || c.B, por = '';
+    if (!c.B) por = 'sin código';
+    else if (c.__bad === 'dup') por = 'código repetido';
+    else if (c.__bad === 'conf') por = 'código en descargo/eliminar';
+    else if (!sob && !ROT_MAPA[c.B]) {
+      if (c.R === 'NUEVO') { const k = cg.get(c); if (!(k && k.code === c.B)) por = 'aún no cargado en SIGES'; else if (!(fj[c.__key] && fj[c.__key].c === c.B)) por = 'sin fijar'; }
+      else if (c.R !== 'Conservado' && !(fj[c.__key] && fj[c.__key].c === c.B)) por = 'sin fijar';
+    }
+    if (por) { pend.push({ c, por }); return; }
+    const ap = String((c.row && c.row.AP) || '').trim(), unico = c.row && c.row.L === 1;
+    const a = c.R === 'Conservado' ? 'verificar' : (unico && ap && ap !== code) ? 'cambiar' : (unico && ap === code) ? 'verificar' : 'escribir';
+    const malo = norm(c.F) === 'MALO', q = au99(c) ? auQue(c) : '';
+    const k = [c.D, rotClean(c.C), malo ? 'M' : '', a, au99(c) ? c.row.j : ''].join('|');
+    let g = G.get(k);
+    if (!g) { const reg = X.reg[rotId(c)] || {}, f = (reg.fotos || [])[0]; G.set(k, g = { k: '', b: String(c.D), d: rotClean(c.C).slice(0, 90), q: q.slice(0, 20), a, m: malo ? 1 : 0, f: f ? f.id : '', c: [], p: {} }); if (q) g.d = (rotClean(c.C) + ' · ' + q).slice(0, 90); }
+    g.c.push(code);
+    if (a === 'cambiar' && ap) g.p[code] = ap.slice(0, 40);
+    if (!g.f) { const f = ((X.reg[rotId(c)] || {}).fotos || [])[0]; if (f) g.f = f.id; }
+  });
+  const groups = [...G.values()].sort((x, y) => (+!!y.m - +!!x.m) || String(x.b).localeCompare(String(y.b)) || String(x.d).localeCompare(String(y.d)));
+  groups.forEach((g, i) => { g.k = 'g' + (i + 1); g.c.sort(); if (!Object.keys(g.p).length) delete g.p; });
+  return { groups, listos: groups.reduce((a, g) => a + g.c.length, 0), pend };
+}
+function rotData() {
+  if (rotData.R === R && rotData.D === D.dec && rotData.F === D.fij && rotData.C === D.cargo) return rotData.v;
+  const cg = new Map();
+  cgLotes().forEach(L => L.items.forEach(it => { const bd = (D.cargo && D.cargo.bien && D.cargo.bien[it.key]) || {}; cg.set(it.c, bd.carg || null); }));
+  const v = auData().map(u => ({ u, plan: rotPlanDe(u, cg) }));
+  rotData.R = R; rotData.D = D.dec; rotData.F = D.fij; rotData.C = D.cargo; rotData.v = v; return v;
+}
+async function rotCargar(force) {
+  const s = UI.rot; if (s.loading || (s.est && !force)) return;
+  s.loading = true; s.err = '';
+  try { s.est = await api('api_rot_estado'); } catch (e) { s.err = errMsg(e); }
+  s.loading = false; if (MOD === 'rotulado') render();
+}
+const rotEst = nom => ((UI.rot.est && UI.rot.est.ubics) || []).find(x => norm(x.u) === norm(nom));
+/** El plan publicado tiene el mismo contenido que el plan actual? (compara solo la cantidad: el detalle viaja al publicar) */
+const rotAlDia = (e, plan) => e && e.n === plan.listos;
+MODS.rotulado = {
+  extra() { return ''; },
+  html() {
+    if (!X.hasBase) return '<div class="card"><p>Primero importe los datos base en Configuración.</p></div>';
+    const s = UI.rot, q = norm(s.q), all = rotData();
+    const L = all.filter(x => (!q || norm(x.u.u).includes(q)) && (!s.f || (s.f === 'pub' ? rotEst(x.u.u) : s.f === 'sin' ? !rotEst(x.u.u) && x.plan.listos : s.f === 'pend' ? x.plan.pend.length : s.f === 'avisos' ? (rotEst(x.u.u) || {}).notas : 1)));
+    const T = f => all.reduce((a, x) => a + f(x), 0), est = (s.est && s.est.ubics) || [];
+    const hech = est.reduce((a, e) => a + e.hechos, 0), totP = est.reduce((a, e) => a + e.n, 0);
+    const kp = (t, v, sub) => `<div class="card" style="flex:1;min-width:150px;padding:10px 12px"><span class="lbl">${t}</span><div style="font-size:22px;font-weight:700">${v}</div><span class="hint">${sub || ''}</span></div>`;
+    const fb = (k, t) => `<button class="btn sm${s.f === k ? ' pri' : ''}" type="button" data-act="rtF" data-k="${k}">${t}</button>`;
+    const rows = L.map(x => {
+      const e = rotEst(x.u.u), p = x.plan, pc = e && e.n ? Math.round(e.hechos * 100 / e.n) : 0;
+      const en = e ? (e.activos || []).map(a => esc(a.p) + ' (' + a.n + ')').join(', ') : '';
+      const nn = e ? (typeof e.notas === 'number' ? e.notas : e.notas.length) : 0;
+      return `<tr><td><b>${esc(x.u.u)}</b></td><td class="n">${fmtN(x.u.n)}</td><td class="n"><b>${fmtN(p.listos)}</b></td><td class="n">${p.pend.length ? `<a href="#" data-act="rtPend" data-u="${esc(x.u.u)}" style="color:var(--bad,#C62828)">${p.pend.length}</a>` : '·'}</td>
+        <td>${e ? (rotAlDia(e, p) ? `<span class="chip ok">Publicado</span>` : `<span class="chip wa" title="El plan cambió: publicado ${fmtN(e.n)}, ahora ${fmtN(p.listos)}">Desactualizado</span>`) : '<span class="hint">sin publicar</span>'}</td>
+        <td style="min-width:140px">${e ? `<div style="height:8px;background:#E6E9EE;border-radius:9px;overflow:hidden"><div style="height:100%;width:${pc}%;background:#2E7D32"></div></div><span class="hint">${fmtN(e.hechos)} de ${fmtN(e.n)}</span>` : ''}</td>
+        <td class="hint">${en || ''}</td><td>${nn ? `<a href="#" data-act="rtNotas" data-u="${esc(x.u.u)}">⚠ ${nn}</a>` : ''}</td>
+        <td style="white-space:nowrap"><button class="btn sm" type="button" data-act="rtPub" data-u="${esc(x.u.u)}"${p.listos ? '' : ' disabled'}>${e ? '↻ Actualizar' : '📤 Publicar'}</button> <button class="btn sm" type="button" data-act="rtPdf" data-u="${esc(x.u.u)}"${p.listos ? '' : ' disabled'} title="Guía impresa">🖨</button>${e ? ` <button class="btn sm ghost" type="button" data-act="rtDel" data-u="${esc(x.u.u)}" title="Quitar el plan y su avance">✕</button>` : ''}</td></tr>`;
+    }).join('');
+    if (!s.est && !s.loading) setTimeout(() => rotCargar(), 0);
+    return `<div class="row" style="gap:10px;flex-wrap:wrap">${kp('Listos para rotular', fmtN(T(x => x.plan.listos)), 'ya con código fijado y cargado en SIGES')}${kp('Pendientes', fmtN(T(x => x.plan.pend.length)), 'todavía no se pueden rotular')}${kp('Publicados', fmtN(est.length), 'aulas visibles en Captura › Rotular')}${kp('Rotulados', fmtN(hech) + ' de ' + fmtN(totP), totP ? Math.round(hech * 100 / totP) + ' % de lo publicado' : '')}</div>
+    <div class="card"><div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><div class="field" style="flex:1;min-width:200px"><input type="search" data-in="rtQ" placeholder="Buscar ubicación…" value="${esc(s.q)}"></div>${fb('', 'Todas')}${fb('pub', 'Publicadas')}${fb('sin', 'Sin publicar con códigos')}${fb('pend', 'Con pendientes')}${fb('avisos', 'Con avisos')}
+      <button class="btn sm pri" type="button" data-act="rtPubTodas">📤 Publicar todas las que no tienen pendientes</button><button class="btn sm" type="button" data-act="rtRef">↻ Avance</button></div>
+      ${s.err ? `<div class="banner bad">${esc(s.err)}</div>` : ''}
+      <p class="hint" style="margin:8px 0">Un bien entra al plan cuando su código ya está fijado y, si es nuevo, ya figura cargado en SIGES. Quien rotula toma tramos de ~10 códigos de un grupo: el servidor no se los da a nadie más. Al cambiar el conteo, pulse <b>Actualizar</b>; lo ya marcado como escrito se conserva.</p>
+      <div class="tw"><table class="t"><thead><tr><th>Ubicación</th><th class="n">Bienes</th><th class="n">Listos</th><th class="n">Pend.</th><th>Plan</th><th>Avance</th><th>En curso</th><th>Avisos</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="hint">Nada con ese filtro.</td></tr>'}</tbody></table></div></div>`;
+  }
+};
+async function rotPublicar(nombres, b) {
+  const all = rotData(), L = all.filter(x => nombres.includes(x.u.u) && x.plan.listos);
+  if (!L.length) return toast('No hay bienes listos para publicar', true);
+  const t = b && b.textContent; if (b) { b.disabled = true; b.textContent = 'Publicando…'; }
+  try {
+    for (let i = 0; i < L.length; i += 25) { UI.rot.est = await api('api_g_rotPublicar', L.slice(i, i + 25).map(x => ({ u: x.u.u, groups: x.plan.groups })), false); }
+    toast(`${L.length} ubicación(es) publicadas · ${fmtN(L.reduce((a, x) => a + x.plan.listos, 0))} códigos`);
+  } catch (e) { toast(errMsg(e), true); }
+  if (b) { b.disabled = false; b.textContent = t; }
+  render();
+}
+/* ----- guía impresa (opción D): MALO primero, rangos, tira de control ----- */
+function rotGuia(us) {
+  const all = rotData(), L = all.filter(x => us.includes(x.u.u) && x.plan.listos);
+  const ver = { escribir: 'Escribir', verificar: 'Verificar', cambiar: 'Cambiar etiqueta' };
+  return L.map(({ u, plan }) => {
+    const rows = plan.groups.map(g => {
+      const n = g.c.length, box = n <= 14 ? '☐ '.repeat(n) : `☐ ____ de ${n}`;
+      return `<tr${g.m ? ' style="background:#FDECEA"' : ''}><td class="cd">${esc(g.b)}</td><td><b>${esc(g.d)}</b>${g.m ? ' <b style="color:#B3261E">· MALO</b>' : ''}${g.p ? '<br><span style="font-size:7.5pt;color:#8A5A00">tenían otra etiqueta: ' + esc(Object.values(g.p).slice(0, 3).join(', ')) + (Object.keys(g.p).length > 3 ? '…' : '') + '</span>' : ''}</td><td>${ver[g.a]}</td><td class="n">${n}</td><td class="cd">${auRangos(g.c).map(esc).join('<br>')}</td><td style="font-size:11pt;letter-spacing:1px">${box}</td></tr>`;
+    }).join('');
+    return `<section class="doc tr">${auTCss}${ttHead('GUÍA DE ROTULADO · ' + u.u, 'Escribir con marcador permanente · MALO primero')}
+    <div class="res">${fmtN(plan.listos)} códigos${plan.pend.length ? ' · <b style="color:#B3261E">' + plan.pend.length + ' bien(es) todavía NO se rotulan (pendientes)</b>' : ''}</div>
+    <table><thead><tr><th>Bloque</th><th>Bien</th><th>Qué hacer</th><th>Cant.</th><th>Códigos</th><th>Control</th></tr></thead><tbody>${rows}</tbody></table>
+    <p style="font-size:8pt;color:#555;margin-top:6pt">Rotulado por: ______________________ · Fecha: ____________ · Si falta o sobra un bien, anótelo al margen y avise al encargado.</p></section>`;
+  }).join('');
+}
+Object.assign(ACT, {
+  rtF: b => { UI.rot.f = UI.rot.f === b.dataset.k ? '' : b.dataset.k; render(); },
+  rtRef: async b => { b.disabled = true; await rotCargar(true); toast('Avance actualizado'); },
+  rtPub: b => rotPublicar([b.dataset.u], b),
+  rtPubTodas: b => { const L = rotData().filter(x => x.plan.listos && !x.plan.pend.length).map(x => x.u.u); if (!L.length) return toast('No hay aulas completas sin pendientes', true);
+    confirmModal(`¿Publicar <b>${L.length}</b> aula(s) sin pendientes? Quedan visibles en Captura › Rotular.`, 'Publicar', () => rotPublicar(L, null)); },
+  rtDel: b => confirmModal(`¿Quitar el plan de <b>${esc(b.dataset.u)}</b>? Se borra también lo que ya marcaron como escrito.`, 'Quitar', async () => { try { UI.rot.est = await api('api_g_rotQuitar', b.dataset.u); toast('Plan quitado'); render(); } catch (e) { toast(errMsg(e), true); } }),
+  rtPdf: b => ttRepModal(rotGuia([b.dataset.u]), 'Guia_rotulado_' + String(b.dataset.u).replace(/\s+/g, '_')),
+  rtPend: (b, e) => { e && e.preventDefault(); const x = rotData().find(y => y.u.u === b.dataset.u); if (!x) return;
+    modal(`<h2>Pendientes de ${esc(x.u.u)}</h2><p class="hint">Todavía no se rotulan: falta cargarlos a SIGES, fijar el código o corregir un conflicto.</p><div class="tw" style="max-height:55vh"><table class="t"><thead><tr><th>Bien</th><th>Código</th><th>Motivo</th></tr></thead><tbody>${x.plan.pend.map(p => `<tr><td>${esc(rotClean(p.c.C))}</td><td class="code">${esc(p.c.B || '—')}</td><td>${esc(p.por)}</td></tr>`).join('')}</tbody></table></div><div class="acts"><button class="btn" data-close type="button">Cerrar</button></div>`); },
+  rtNotas: async (b, e) => { e && e.preventDefault(); try { const d = await api('api_rot_ubic', b.dataset.u), T = { tenia: 'Ya tenía código', faltan: 'Faltan bienes', sobran: 'Sobran bienes', otro: 'Otro' }, G = {}; d.groups.forEach(g => G[g.k] = g);
+      modal(`<h2>Avisos de ${esc(b.dataset.u)}</h2><div class="tw" style="max-height:55vh"><table class="t"><thead><tr><th>Cuándo</th><th>Quién</th><th>Grupo</th><th>Aviso</th></tr></thead><tbody>${d.notas.sort((x, y) => y.t - x.t).map(n => { const g = G[n.k] || {}, pr = String(n.n || '').split('|'); return `<tr><td>${esc(dt(n.t))}</td><td>${esc(n.p)}</td><td>${esc(g.b || '')} ${esc(g.d || n.k)}</td><td><b>${esc(T[n.e] || n.e)}</b> · ${esc(pr[0])}${pr[1] ? ' · ' + esc(pr[1]) : ''}</td></tr>`; }).join('')}</tbody></table></div><div class="acts"><button class="btn" data-close type="button">Cerrar</button></div>`); } catch (er) { toast(errMsg(er), true); } }
+});
+INP.rtQ = debounce(el => { UI.rot.q = el.value; const p = el.selectionStart; render(); const n = $('[data-in="rtQ"]'); if (n) { n.focus(); try { n.setSelectionRange(p, p); } catch (e) {} } }, 250);

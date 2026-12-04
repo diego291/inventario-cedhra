@@ -1147,11 +1147,145 @@ function sgFabDrag(){
 function sgOpen(){ $('#sgSheet').hidden=false; $('#sgFab').hidden=true; sgRender(); setTimeout(()=>{ const q=$('#sgSheet .sg-q'); if(q) q.focus(); },60); }
 function sgClose(){ $('#sgSheet').hidden=true; sgFabShow(); }
 function sgFabShow(){ const f=$('#sgFab'); if(f) f.hidden=!(REF&&!$('#tab-cap').hidden&&$('#sgSheet').hidden); }
+
+/* ===================== ROTULAR (v9.37) =====================
+ * Escribir los códigos definitivos en físico, por aula. El plan lo publica Gestión; aquí cada persona reserva
+ * un tramo de códigos de un grupo de bienes iguales (el servidor no se lo da a nadie más) y lo marca al escribirlo. */
+const ROT={est:null,u:'',data:null,open:'',busy:false,pend:LS.get('rotPend',[]),tm:0};
+const rotSplit=c=>{ const m=/^(\d+-\d+-)(\d+)$/.exec(c); return m?[m[1],m[2]]:[c,'']; };
+const rotCode=c=>{ const a=rotSplit(c); return `<span style="color:var(--muted);font-weight:400">${esc(a[0])}</span>${esc(a[1])}`; };
+const rotLbl={escribir:['es','Escribir'],verificar:['ve','Verificar'],cambiar:['ca','Cambiar etiqueta']};
+const rotTime=t=>{ const m=Math.round((Date.now()-t)/60000); return m<1?'ahora':m<60?'hace '+m+' min':'hace '+Math.round(m/60)+' h'; };
+async function rotLoad(){
+  const box=$('#rotBox');
+  if(ROT.u){ rotRender(); try{ ROT.data=await run('api_rot_ubic',ROT.u); }catch(e){} return rotRender(); }
+  try{ ROT.est=await run('api_rot_estado'); }catch(e){ if(!ROT.est){ box.innerHTML=`<div class="empty">${esc(errMsg(e))}</div>`; return; } }
+  rotRender();
+}
+async function rotOpen(u){
+  ROT.u=u; ROT.open=''; ROT.data=null; rotRender();
+  try{ ROT.data=await run('api_rot_ubic',u); }catch(e){ toast(errMsg(e)); ROT.u=''; }
+  rotRender();
+}
+function rotStats(g){
+  const av=ROT.data.av, yo=ROT.data.yo, S={hechos:0,mias:[],otros:{},libres:0};
+  g.c.forEach(c=>{ const a=av[c];
+    if(!a){ S.libres++; return; }
+    if(a.e==='escrito'||a.e==='verificado') S.hechos++;
+    else if(a.e==='reservado'){ if(a.pid===yo) S.mias.push(c); else S.otros[a.p]=(S.otros[a.p]||0)+1; }
+    else S.libres++; });
+  return S;
+}
+function rotRender(){
+  const box=$('#rotBox'); if(!box||$('#tab-rot').hidden) return;
+  if(!ROT.u){
+    const L=(ROT.est&&ROT.est.ubics)||[];
+    if(!ROT.est){ box.innerHTML='<div class="empty">Cargando…</div>'; return; }
+    box.innerHTML=`<div class="sec-h"><h2>Rotular: escribir los códigos</h2><button class="btn" id="rotRef" type="button" style="margin-left:auto;min-height:36px">↻ Actualizar</button></div>
+      <p class="hint" style="margin:0">Elija el aula. Cada persona toma su tramo de códigos y nadie más lo recibe, así no se repiten números aunque haya dos personas en la misma aula.</p>`+
+      (L.length?L.map((x,i)=>{ const pc=x.n?Math.round(x.hechos*100/x.n):0, en=(x.activos||[]).map(a=>esc(a.p.split(' ')[0])+' ('+a.n+')').join(', ');
+        return `<button class="rt-u" data-u="${i}" type="button"><div class="rt-top"><b>${esc(x.u)}</b><span class="hint">${x.hechos} de ${x.n} códigos${x.hechos>=x.n?' · ✓ completa':''}</span></div><div class="prog"><div style="width:${pc}%"></div></div>${en?`<span class="hint">En curso: ${en}</span>`:''}</button>`; }).join(''):'<div class="empty">Todavía no hay aulas publicadas para rotular. El encargado debe publicarlas desde Gestión › Rotulado.</div>');
+    $('#rotRef').onclick=()=>{ ROT.est=null; rotRender(); rotLoad(); };
+    $$('#rotBox .rt-u').forEach(b=>b.onclick=()=>rotOpen(ROT.est.ubics[+b.dataset.u].u));
+    return;
+  }
+  const D=ROT.data;
+  if(!D){ box.innerHTML=`<div class="rt-top"><button class="btn" id="rotBack" type="button" style="min-height:36px">← Aulas</button><h2>${esc(ROT.u)}</h2></div><div class="empty">Cargando plan…</div>`; $('#rotBack').onclick=rotBack; return; }
+  let tot=0,hh=0; D.groups.forEach(g=>{ const S=rotStats(g); tot+=g.c.length; hh+=S.hechos; });
+  const ord=D.groups.map((g,i)=>({g,i,S:rotStats(g)})).sort((a,b)=>(+!!b.g.m-+!!a.g.m)||(+(a.S.hechos>=a.g.c.length)-+(b.S.hechos>=b.g.c.length))||(a.i-b.i));
+  box.innerHTML=`<div class="rt-top"><button class="btn" id="rotBack" type="button" style="min-height:36px">← Aulas</button><h2>${esc(D.u)}</h2><span class="hint" style="margin-left:auto">${hh} de ${tot}</span></div>
+    <div class="prog"><div style="width:${tot?Math.round(hh*100/tot):0}%"></div></div>
+    <div class="hint" id="rotPendMsg"></div>
+    ${ord.map(({g,S})=>rotGroup(g,S)).join('')}`;
+  $('#rotBack').onclick=rotBack;
+  box.onclick=rotClick;
+  rotPendMsg();
+}
+function rotBack(){ ROT.u=''; ROT.data=null; ROT.est=null; rotRender(); rotLoad(); }
+function rotGroup(g,S){
+  const n=g.c.length, done=S.hechos>=n, open=ROT.open===g.k, lb=rotLbl[g.a]||rotLbl.escribir;
+  const otros=Object.keys(S.otros).map(p=>esc(p.split(' ')[0])+' ('+S.otros[p]+')').join(', ');
+  const head=`<button class="rt-gh" data-act="tog" data-k="${esc(g.k)}" type="button"><span class="t"><b>${esc(g.d)}</b><span class="hint">${esc(g.b)}${g.q?' · '+esc(g.q):''}${g.m?' · <b style="color:var(--bad)">MALO</b>':''}${otros?' · Lo lleva: '+otros:''}</span></span><span class="rt-ch ${lb[0]}">${lb[1]}</span><span class="rt-n">${S.hechos}/${n}</span></button>`;
+  if(!open) return `<div class="rt-g${g.m?' malo':''}${done?' done':''}">${head}</div>`;
+  const mine=S.mias, ver=g.a==='verificar', est=ver?'verificado':'escrito';
+  const rng=g.c.length>1?`${esc(g.c[0])} → ${esc(g.c[g.c.length-1])}`:esc(g.c[0]);
+  const body=[];
+  if(g.f) body.push(imgTag(g.f,'rt-img',700,g.d));
+  body.push(`<div class="hint">${ver?'Ya tienen su código: solo compruebe que la etiqueta sea legible y coincida.':g.a==='cambiar'?'Tienen otra etiqueta: tápela o reetiquétela con el código nuevo.':'Escriba el código en cada bien con marcador permanente.'}${g.m?' <b style="color:var(--bad)">Calidad MALO: rotúlelos aparte, van al descargo.</b>':''} Serie completa del grupo: <b>${rng}</b></div>`);
+  if(mine.length){
+    body.push(mine.map(c=>`<div class="rt-c" data-c="${esc(c)}"><div class="cd">${rotCode(c)}${g.p&&g.p[c]?`<small>antes: ${esc(g.p[c])}</small>`:''}${g.s&&g.s[c]?`<small>serie ${esc(g.s[c])}</small>`:''}</div><button class="btn primary" data-act="ok" data-c="${esc(c)}" data-e="${est}" type="button">${ver?'✓ Verificado':'✓ Escrito'}</button></div>`).join(''));
+    body.push(`<div class="row"><button class="btn primary" data-act="all" data-e="${est}" type="button">Marcar los ${mine.length} como ${ver?'verificados':'escritos'}</button><button class="btn" data-act="free" type="button">Soltar los que no use</button></div>`);
+  } else if(done){
+    body.push('<div class="status ok">✓ Este grupo está completo.</div>');
+  } else if(S.libres){
+    body.push(`<button class="btn primary" data-act="take" data-n="10" type="button">Tomar los siguientes ${Math.min(10,S.libres)} códigos</button>`);
+    if(S.libres>10) body.push(`<div class="row"><button class="btn" data-act="take" data-n="5" type="button">Tomar 5</button><button class="btn" data-act="take" data-n="20" type="button">Tomar 20</button></div>`);
+  } else body.push('<div class="hint">Todos los códigos restantes los tienen otras personas en este momento.</div>');
+  body.push(`<div class="row"><button class="btn" data-act="nota" data-t="tenia" type="button">Ya tiene código</button><button class="btn" data-act="nota" data-t="faltan" type="button">Faltan bienes</button><button class="btn" data-act="nota" data-t="sobran" type="button">Sobran bienes</button></div>`);
+  return `<div class="rt-g${g.m?' malo':''}">${head}<div class="rt-gb">${body.join('')}</div></div>`;
+}
+function rotPendMsg(){ const el=$('#rotPendMsg'); if(el) el.textContent=ROT.pend.length?`⏳ ${ROT.pend.reduce((a,x)=>a+x.items.length,0)} marca(s) por enviar: se enviarán al volver la señal.`:''; }
+function rotApply(items,pid,nombre){
+  const av=ROT.data.av;
+  items.forEach(it=>{ if(it.e==='libre') delete av[it.c]; else av[it.c]={e:it.e,pid,p:nombre,t:Date.now()}; });
+}
+async function rotFlush(){
+  if(ROT.busy) return; ROT.busy=true;
+  try{
+    while(ROT.pend.length){
+      const x=ROT.pend[0];
+      try{
+        const r=await run('api_rot_marcar',x.u,x.items);
+        ROT.pend.shift(); LS.set('rotPend',ROT.pend);
+        if(r.conflictos&&r.conflictos.length){ toast(r.conflictos.length+' código(s) ya los marcó otra persona ('+(r.conflictos[0].p||'')+'). Se actualizó la lista.'); if(ROT.u===x.u){ try{ ROT.data=await run('api_rot_ubic',x.u); }catch(_){} } }
+      }catch(e){
+        if(/VAL\|/.test(e&&e.message||'')){ ROT.pend.shift(); LS.set('rotPend',ROT.pend); toast(errMsg(e)); continue; }
+        break;
+      }
+    }
+  } finally { ROT.busy=false; rotRender(); }
+}
+function rotMarcar(items){
+  const me=ME||{}; rotApply(items,me.id,me.nombre);
+  const last=ROT.pend[ROT.pend.length-1];
+  if(last&&last.u===ROT.u&&!ROT.busy) last.items.push(...items); else ROT.pend.push({u:ROT.u,items});
+  LS.set('rotPend',ROT.pend); rotRender(); rotFlush();
+}
+async function rotClick(ev){
+  const b=ev.target.closest('button[data-act]'); if(!b) return;
+  const D=ROT.data, a=b.dataset.act, g=D.groups.find(x=>x.k===(a==='tog'?b.dataset.k:ROT.open));
+  if(a==='tog'){ ROT.open=ROT.open===b.dataset.k?'':b.dataset.k; rotRender(); if(ROT.open) setTimeout(()=>{ const h=$('#rotBox .rt-gb'); if(h) h.parentElement.scrollIntoView({behavior:'smooth',block:'start'}); },50); return; }
+  if(!g) return;
+  const S=rotStats(g);
+  if(a==='ok') rotMarcar([{c:b.dataset.c,e:b.dataset.e}]);
+  else if(a==='all') rotMarcar(S.mias.map(c=>({c,e:b.dataset.e})));
+  else if(a==='free') rotMarcar(S.mias.map(c=>({c,e:'libre'})));
+  else if(a==='take'){
+    b.disabled=true; b.textContent='Reservando…';
+    try{ const r=await run('api_rot_tomar',D.u,g.k,+b.dataset.n); ROT.data=await run('api_rot_ubic',D.u); if(!r.codes.length) toast('No quedan códigos libres en este grupo.'); }
+    catch(e){ toast(errMsg(e)); }
+    rotRender();
+  }
+  else if(a==='nota') rotNota(g,b.dataset.t);
+}
+function rotNota(g,t){
+  const tit={tenia:'Ya tiene código puesto',faltan:'Faltan bienes (no están en el aula)',sobran:'Sobran bienes (hay más de los contados)'}[t];
+  $('#modalBody').innerHTML=`<h2 style="margin:0 0 6px">${tit}</h2><p class="hint" style="margin:0 0 10px">${esc(g.d)} · ${esc(g.b)} · ${esc(ROT.u)}</p>
+    <label class="f"><span>${t==='tenia'?'Cuántos':'Cuántos bienes'}</span><input type="number" id="rtnN" min="1" max="999" value="1" inputmode="numeric"></label>
+    <label class="f"><span>Detalle (opcional)</span><input type="text" id="rtnT" maxlength="180" placeholder="${t==='tenia'?'Código que tiene puesto':'Qué pasó'}"></label>
+    <div class="row" style="margin-top:12px"><button class="btn primary" id="rtnOk" type="button" style="flex:1">Avisar al encargado</button><button class="btn" id="rtnNo" type="button">Cancelar</button></div>`;
+  $('#modal').hidden=false;
+  $('#rtnNo').onclick=closeModal;
+  $('#rtnOk').onclick=async()=>{ const n=+$('#rtnN').value||1, tx=$('#rtnT').value; $('#rtnOk').disabled=true;
+    try{ await run('api_rot_nota',ROT.u,g.k,t,n,tx); closeModal(); toast('Aviso enviado al encargado'); }catch(e){ toast(errMsg(e)); $('#rtnOk').disabled=false; } };
+}
+addEventListener('online',()=>{ if(ROT.pend.length) rotFlush(); });
 function showTab(t){
   $$('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));
-  ['cap','cat','sg','refs','ficha','equipo','avance'].forEach(x=>$('#tab-'+x).hidden=x!==t);
+  ['cap','cat','sg','refs','ficha','rot','equipo','avance'].forEach(x=>$('#tab-'+x).hidden=x!==t);
   LS.set('tab',t); renderAll(); sgFabShow();
   if(t==='equipo') loadAdmin();
+  if(t==='rot') rotLoad();
 }
 function renderAll(){
   if(!REF) return;
