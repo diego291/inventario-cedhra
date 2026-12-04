@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.44.0';
+var NUCLEO_VERSION = '9.44.1';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -2527,8 +2527,11 @@ function api_g_fijarQuitar(tok, keys) {
  * ====================================================================== */
 var ROT_RESERVA_MS = 3 * 3600 * 1000, ROT_TRAMO = 10, ROT_REV = 'REV:ESTADO';
 function rotPlanFila_(ubic) {
-  var k = norm_(ubic), rows = gRows_(GS.ROP);
-  for (var i = 0; i < rows.length; i++) if (norm_(rows[i][0]) === k) return { row: i, r: rows[i] };
+  // se busca primero en la columna de nombres y solo se lee la fila encontrada (cada fila trae todo el plan del aula: leer todas era lo más lento)
+  var k = norm_(ubic), sh = gSheet_(GS.ROP), last = sh.getLastRow(), n = G_HEAD[GS.ROP].length;
+  if (last < 2) return null;
+  var nom = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (var i = 0; i < nom.length; i++) if (norm_(nom[i][0]) === k) return { row: i, r: sh.getRange(i + 2, 1, 1, n).getValues()[0] };
   return null;
 }
 function rotGrupos_(r) { return json_(str_(r[4]), []); }
@@ -2762,6 +2765,10 @@ function api_rot_estado(tok) { var u = auth_(tok); return rotEstado_(u); }
 function api_rot_ubic(tok, ubic) {
   var u = auth_(tok), f = rotPlanFila_(ubic);
   if (!f) throw valErr_('Esa ubicación no tiene plan de rotulado. Pida al encargado que lo publique.');
+  return rotUbicDatos_(u, f);
+}
+function rotUbicDatos_(u, f) {
+  var ubic = str_(f.r[0]);
   var now = Date.now(), k = norm_(ubic), av = {}, notas = [], rev = null, ayu = [], fotos = [];
   rotAvRows_().forEach(function (a) {
     if (norm_(a.u) !== k) return;
@@ -2778,11 +2785,18 @@ function rotUpsert_(items) {
   if (!items.length) return;
   var sh = gSheet_(GS.ROA), last = sh.getLastRow(), at = {};
   if (last >= 2) sh.getRange(2, 1, last - 1, 2).getValues().forEach(function (r, i) { at[norm_(r[0]) + '|' + str_(r[1]).trim()] = i + 2; });
-  var nuevos = [];
+  var nuevos = [], viejos = [];
   items.forEach(function (it) {
     var key = norm_(it[0]) + '|' + it[1];
-    if (at[key]) sh.getRange(at[key], 1, 1, 7).setValues([it]); else nuevos.push(it);
+    if (at[key]) viejos.push([at[key], it]); else nuevos.push(it);
   });
+  if (viejos.length === 1) sh.getRange(viejos[0][0], 1, 1, 7).setValues([viejos[0][1]]);
+  else if (viejos.length > 1) {   // varias filas existentes: se leen una vez y se escriben de un solo golpe (antes: una llamada por fila)
+    var r0 = Math.min.apply(null, viejos.map(function (v) { return v[0]; })), r1 = Math.max.apply(null, viejos.map(function (v) { return v[0]; }));
+    var blk = sh.getRange(r0, 1, r1 - r0 + 1, 7).getValues();
+    viejos.forEach(function (v) { blk[v[0] - r0] = v[1]; });
+    sh.getRange(r0, 1, r1 - r0 + 1, 7).setValues(blk);
+  }
   if (nuevos.length) {
     var need = last + nuevos.length - sh.getMaxRows();
     if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need);
@@ -2795,18 +2809,21 @@ function rotUpsert_(items) {
 function api_rot_tomar(tok, ubic, gk, cant) {
   var u = auth_(tok);
   cant = Math.max(1, Math.min(40, Number(cant) || ROT_TRAMO));
-  return withLock_(function () {
+  var res = withLock_(function () {
     var f = rotPlanFila_(ubic); if (!f) throw valErr_('Esa ubicación no tiene plan de rotulado.');
     var g = rotGrupos_(f.r).filter(function (x) { return x.k === String(gk); })[0]; if (!g) throw valErr_('Ese grupo ya no existe en el plan.');
     var now = Date.now(), k = norm_(ubic), av = {};
     rotAvRows_().forEach(function (a) { if (norm_(a.u) === k && a.c.indexOf('GRP:') !== 0) av[a.c] = a; });
     rotBloqueada_(av[ROT_REV], u);
     var mios = g.c.filter(function (c) { var a = av[c]; return a && a.e === 'reservado' && a.pid === u.id && now - a.t < ROT_RESERVA_MS; });
-    if (mios.length) return { codes: mios, nuevos: 0 };
+    if (mios.length) return { codes: mios, nuevos: 0, f: f };
     var libres = g.c.filter(function (c) { return !rotVivo_(av[c], now); }).slice(0, cant);
     rotUpsert_(libres.map(function (c) { return [ubic, c, 'reservado', u.id, u.nombre, now, '']; }));
-    return { codes: libres, nuevos: libres.length };
+    return { codes: libres, nuevos: libres.length, f: f };
   });
+  var f2 = res.f; delete res.f;
+  res.datos = rotUbicDatos_(u, f2);   // la pantalla recibe el aula ya actualizada en esta misma respuesta (una sola ida y vuelta)
+  return res;
 }
 /** Marca códigos: escrito / verificado / libre. items = [{c, e}]. Devuelve los que no se pudieron marcar (ya los marcó otra persona). */
 function api_rot_marcar(tok, ubic, items) {

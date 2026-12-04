@@ -1287,9 +1287,13 @@ async function rotClick(ev){
   else if(a==='free') rotMarcar(S.mias.map(c=>({c,e:'libre'})));
   else if(a==='undo'){ ROT.eo=g.k; rotMarcar([{c:b.dataset.c,e:b.dataset.m==='1'?'reservado':'libre'}]); }
   else if(a==='take'){
-    b.disabled=true; b.textContent='Reservando…';
-    try{ const r=await run('api_rot_tomar',D.u,g.k,+b.dataset.n); ROT.data=await run('api_rot_ubic',D.u); if(!r.codes.length) toast('No quedan códigos libres en este grupo.'); }
-    catch(e){ toast(errMsg(e)); }
+    b.disabled=true; b.textContent='Reservando… (puede tardar unos segundos)';
+    const lim=new Promise((_,no)=>setTimeout(()=>no(new Error('TIEMPO')),40000));   // si el servidor no responde, la pantalla ya no se queda congelada
+    try{ const r=await Promise.race([run('api_rot_tomar',D.u,g.k,+b.dataset.n),lim]); ROT.data=r.datos||await Promise.race([run('api_rot_ubic',D.u),lim]); if(!r.codes.length) toast('No quedan códigos libres en este grupo.'); }
+    catch(e){
+      if(e&&e.message==='TIEMPO'){ toast('Tardó demasiado. Pruebe de nuevo: si ya se reservaron, aparecerán sus códigos.'); run('api_rot_ubic',D.u).then(d=>{ if(ROT.u===D.u){ ROT.data=d; rotRender(); } }).catch(()=>{}); }
+      else toast(errMsg(e));
+    }
     rotRender();
   }
   else if(a==='nota') rotNota(g,b.dataset.t);
