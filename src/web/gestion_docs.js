@@ -195,6 +195,9 @@ async function imprimirJuegos(us, b, modo) {
 ACT.pkPrint = b => imprimirJuegos(JSON.parse(b.dataset.us), b, 'print');
 
 /* ---------- etiquetas para pegar (v9.42): hojas carta 3 × 8, ordenadas por edificio/zona → familia → código ---------- */
+const C128 = ['11011001100', '11001101100', '11001100110', '10010011000', '10010001100', '10001001100', '10011001000', '10011000100', '10001100100', '11001001000', '11001000100', '11000100100', '10110011100', '10011011100', '10011001110', '10111001100', '10011101100', '10011100110', '11001110010', '11001011100', '11001001110', '11011100100', '11001110100', '11101101110', '11101001100', '11100101100', '11100100110', '11101100100', '11100110100', '11100110010', '11011011000', '11011000110', '11000110110', '10100011000', '10001011000', '10001000110', '10110001000', '10001101000', '10001100010', '11010001000', '11000101000', '11000100010', '10110111000', '10110001110', '10001101110', '10111011000', '10111000110', '10001110110', '11101110110', '11010001110', '11000101110', '11011101000', '11011100010', '11011101110', '11101011000', '11101000110', '11100010110', '11101101000', '11101100010', '11100011010', '11101111010', '11001000010', '11110001010', '10100110000', '10100001100', '10010110000', '10010000110', '10000101100', '10000100110', '10110010000', '10110000100', '10011010000', '10011000010', '10000110100', '10000110010', '11000010010', '11001010000', '11110111010', '11000010100', '10001111010', '10100111100', '10010111100', '10010011110', '10111100100', '10011110100', '10011110010', '11110100100', '11110010100', '11110010010', '11011011110', '11011110110', '11110110110', '10101111000', '10100011110', '10001011110', '10111101000', '10111100010', '11110101000', '11110100010', '10111011110', '10111101110', '11101011110', '11110101110', '11010000100', '11010010000', '11010011100'];   // Code 128 (patrones de módulos)
+const c128Mod = s => { let v = [104], t = 104; for (let i = 0; i < s.length; i++) { const x = s.charCodeAt(i) - 32; v.push(x); t += x * (i + 1); } v.push(t % 103); return v.map(x => C128[x]).join('') + '1100011101011'; };
+const c128Svg = s => { const m = c128Mod(s); let d = '', i = 0; while (i < m.length) { if (m[i] === '1') { let j = i; while (m[j] === '1') j++; d += 'M' + i + ' 0h' + (j - i) + 'v1h-' + (j - i) + 'z'; i = j; } else i++; } return `<svg viewBox="0 0 ${m.length} 1" preserveAspectRatio="none"><path d="${d}"/></svg>`; };
 const ET_COL = ['#1F3864', '#2E7D32', '#7A3E9D', '#B25E00', '#00798C', '#8E2C48', '#4A5568'];
 const ETQ_CSS = `.ls{font-family:Arial,Helvetica,sans-serif;color:#111}
 .ls .pg{page-break-after:always;width:200mm;height:263mm;position:relative}.ls .pg:last-child{page-break-after:auto}
@@ -231,24 +234,29 @@ const ET_POR_HOJA = 24;
 const etqHojas = G => G.reduce((a, g) => a + g.fams.reduce((b, f) => b + Math.ceil(f.items.length / ET_POR_HOJA), 0), 0);
 async function printLabels(L) {
   if (!L.length) return;
-  let bc = false; try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jsbarcode/3.11.6/JsBarcode.all.min.js'); bc = !!window.JsBarcode; } catch (e) {}
   const G = etqGrupos(L), nombre = esc(BASE.cfg.nombre || ''), anio = esc(String((BASE.cfg.periodo || '').match(/\d{4}/) || new Date().getFullYear()));
-  const bar = code => { if (!bc) return ''; try { const sv = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); JsBarcode(sv, code, { format: 'CODE128', displayValue: false, height: 40, margin: 0, width: 1.3 }); sv.setAttribute('preserveAspectRatio', 'none'); return sv.outerHTML; } catch (e) { return ''; } };
-  const pages = [];
-  G.forEach(g => g.fams.forEach(f => {
+  const pages = []; let hechas = 0, np = 0;
+  setSync('busy', 'Preparando etiquetas…');
+  for (const g of G) for (const f of g.fams) {
     const col = ET_COL[(parseInt(String(f.blk).slice(0, 2), 10) || 0) % ET_COL.length], n = Math.ceil(f.items.length / ET_POR_HOJA);
     for (let h = 0; h < n; h++) {
       const part = f.items.slice(h * ET_POR_HOJA, (h + 1) * ET_POR_HOJA), aulas = [...new Set(part.map(c => c.E))], aT = aulas.length > 6 ? aulas.slice(0, 6).join(', ') + ' +' + (aulas.length - 6) : aulas.join(', ');
       pages.push(`<div class="pg"><div class="h"><div class="e"><small>INVENTARIO ${anio}</small><b>${esc(g.edif.toUpperCase())}</b></div>
         <div class="f"><b>${esc(f.blk)} · ${esc(f.desc.toUpperCase())}</b><span>Códigos ${esc(part[0].B)} → ${esc(part[part.length - 1].B.slice(-4))} · ${esc(aT)}</span></div>
         <div class="p"><b>Hoja ${h + 1} de ${n}</b><span>${fmtN(part.length)} de ${fmtN(f.items.length)} etiquetas</span></div></div>
-        <div class="g">${part.map(c => `<div class="l" style="--c:${col}"><div class="b"><span>${esc(f.blk)}</span></div><div class="d"><div class="i">${nombre}</div>${bar(c.B)}<div class="k">${esc(c.B)}</div><div class="t">${esc(etqLimpia(c.C))} · <b>${esc(c.E)}</b></div></div></div>`).join('')}</div>
+        <div class="g">${part.map(c => `<div class="l" style="--c:${col}"><div class="b"><span>${esc(f.blk)}</span></div><div class="d"><div class="i">${nombre}</div>${c128Svg(c.B)}<div class="k">${esc(c.B)}</div><div class="t">${esc(etqLimpia(c.C))} · <b>${esc(c.E)}</b></div></div></div>`).join('')}</div>
         <div class="ft"><span>${nombre} · Etiquetas para troquel · 64 × 27 mm · 3 × 8 · carta</span><span>${esc(g.edif)} › Familia ${esc(f.blk)} › Hoja ${h + 1}/${n}</span></div></div>`);
+      hechas += part.length;
+      if (++np % 8 === 0) { setSync('busy', `Preparando etiquetas… ${Math.round(hechas * 100 / L.length)}%`); await new Promise(r => setTimeout(r, 0)); }
     }
-  }));
-  $('#pageStyle').textContent = '@page{size:letter;margin:8mm}';
-  $('#print').innerHTML = `<style>${ETQ_CSS}</style><div class="ls">${pages.join('')}</div>`;
-  setTimeout(() => { window.print(); }, 350);
+  }
+  const doc = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Etiquetas</title><style>@page{size:letter;margin:8mm}html,body{margin:0}${ETQ_CSS}</style></head><body><div class="ls">${pages.join('')}</div></body></html>`;
+  // se imprime desde un marco aparte con solo las etiquetas: así el navegador no maquetea toda la aplicación
+  const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(fr);
+  try { const d = fr.contentDocument; d.open(); d.write(doc); d.close(); }
+  catch (e) { fr.remove(); $('#pageStyle').textContent = '@page{size:letter;margin:8mm}'; $('#print').innerHTML = `<style>${ETQ_CSS}</style><div class="ls">${pages.join('')}</div>`; setSync('ok', 'Listo'); setTimeout(() => window.print(), 350); return; }
+  setSync('ok', `${fmtN(pages.length)} hojas listas`);
+  setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { toast('No se pudo abrir la impresión', true); } setTimeout(() => fr.remove(), 120000); }, 300);
 }
 /** Ventana para imprimir por edificio y familia: se marcan las que se quieren y se ve cuántas hojas salen. */
 UI.etq = UI.etq || { off: {}, conserva: false };
