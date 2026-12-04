@@ -405,6 +405,7 @@ MODS.cargo = {
         ${listos < total ? `<button class="btn" style="width:100%;margin-top:8px" type="button" data-act="cgExp" data-v="listos"${!pl || !listos ? ' disabled' : ''}>Descargar solo los ${fmtN(listos)} listos</button>` : ''}
         <button class="btn" style="width:100%;margin-top:8px" type="button" data-act="cgConst">📝 Descargar constancia de observaciones (CSV)</button>
         <p class="hint" style="margin-top:10px">El Excel se llena sobre la plantilla original (mismas listas y formatos) y queda una copia en Drive, carpeta “${'Cargo masivo SIGES'}”. Después de subirlo a SIGES, márquelos como cargados.</p>
+        <label class="btn sm" style="margin-top:8px;width:100%;justify-content:center" title="Si ya los cargó en SIGES y perdió el Excel: suba un .csv/.txt con los códigos que SIGES ya tiene">📥 Marcar como cargados los códigos que ya están en SIGES (.csv / .txt)<input type="file" accept=".csv,.txt,text/csv,text/plain" data-ch="cgYa" hidden></label>
         ${UI.cargo.last ? `<button class="btn dark" style="width:100%" type="button" data-act="cgCarg">☁ Marcar los ${fmtN(UI.cargo.last.length)} del último Excel como cargados en SIGES</button>` : ''}</div></div>`;
   },
   extra() { return ''; }
@@ -443,6 +444,17 @@ INP.cgFvac = el => { UI.cargo.famVac = el.checked; };
 INP.cgVac = el => { UI.cargo.soloVac = el.checked; };
 function cgBulkRefresh() { const old = $('.cgbulk'), html = cgBulk(); if (old) { if (html) { const t = document.createElement('div'); t.innerHTML = html; old.replaceWith(t.firstElementChild); } else old.remove(); } else if (html) render(); else render(); }
 INP.cgIncl = el => { UI.cargo.inclCarg = el.checked; render(); };
+INP.cgYa = el => {
+  const f = el.files && el.files[0]; if (!f) return; const r = new FileReader();
+  r.onload = () => {
+    const set = new Set((String(r.result || '').toUpperCase().match(/\d{5}-\d{4}-\d{4}/g) || []));
+    const A = cgAll(), keys = [], hit = new Set(); A.lotes.forEach(L => L.items.forEach((it, i) => { const v = L.chk[i].v; if (!v.carg && set.has(String(v.code).toUpperCase())) { keys.push([it.key, v.code]); hit.add(String(v.code).toUpperCase()); } }));
+    UI.cargo.ya = keys; el.value = '';
+    modal(`<h2>Marcar como cargados en SIGES</h2><p>El archivo trae <b>${fmtN(set.size)}</b> códigos. <b>${fmtN(keys.length)}</b> coinciden con bienes nuevos que el programa aún tiene como no cargados; ${fmtN(A.carg)} ya estaban marcados y ${fmtN([...set].filter(c => !hit.has(c)).length)} códigos del archivo no corresponden a ningún bien pendiente (se ignoran).</p><p class="hint">Quedan bloqueados para editar, igual que con “Marcar los del último Excel”.</p>
+      <div class="acts"><button class="btn" data-close type="button">Cancelar</button><button class="btn pri" type="button" data-act="cgYaOk"${keys.length ? '' : ' disabled'}>Sí, marcar ${fmtN(keys.length)}</button></div>`);
+  };
+  r.readAsText(f);
+};
 INP.cgPl = async el => {
   const file = el.files && el.files[0]; if (!file) return;
   try {
@@ -537,6 +549,7 @@ Object.assign(ACT, {
     modal(`<h2>¿Ya subió el Excel a SIGES?</h2><p>Se marcarán <b>${fmtN(keys.length)}</b> bienes como <b>cargados en SIGES</b> con su código actual. Quedan bloqueados para editar y, si después el conteo corre algún código, se avisará en rojo.</p>
       <div class="acts"><button class="btn" data-close type="button">Todavía no</button><button class="btn pri" type="button" data-act="cgCargOk">Sí, ya están cargados</button></div>`);
   },
+  cgYaOk: () => { const t = Date.now(); (UI.cargo.ya || []).forEach(([k, code]) => cgSetB(k, 'carg', { code, t })); const n = (UI.cargo.ya || []).length; UI.cargo.ya = null; closeModal(); toast('Marcados como cargados en SIGES: ' + n); render(); },
   cgCargOk: () => {
     const A = cgAll(), by = new Map(); A.lotes.forEach(L => L.items.forEach((it, i) => by.set(it.key, L.chk[i].v.code)));
     const t = Date.now(); (UI.cargo.last || []).forEach(k => { if (by.has(k)) cgSetB(k, 'carg', { code: by.get(k), t }); });
