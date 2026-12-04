@@ -223,6 +223,12 @@ function updSyncUI(){
 async function sync(){
   if(syncing||!TOKEN||!ME) return;
   syncing=true; updSyncUI();
+  if(ME.rol==='Rotulador'){   // quien solo rotula no usa el conteo: no se descarga el estado del conteo (pesado) ni su fallo marca «Sin señal»
+    try{ await flush(); online=navigator.onLine!==false; if(ROT.pend&&ROT.pend.length) rotFlush(); }
+    catch(e){ if(isAuthErr(e)) onAuthFail(errMsg(e)); else online=false; }
+    finally{ syncing=false; updSyncUI(); }
+    return;
+  }
   try{
     await flush();
     const st=await rawRunT(30000, 'api_getState', TOKEN, {since:SINCE, ver:VER, fullVer:FULLVER, locVer:LOCVER});
