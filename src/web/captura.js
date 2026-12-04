@@ -1063,8 +1063,11 @@ function wireRev(){
     markSeen([k]);
     if(a==='go'){ locRev(u,'atender',''); goLoc(u); toast('Se avisó que va en camino'); }
     if(a==='ver') goLoc(u);
+    if(a==='rver'){ showTab('rot'); rotOpen(u); }
+    if(a==='ayok'){ run('api_g_rotAyudaOk',u,b.dataset.id).then(rotPollSup).catch(e=>toast(errMsg(e))); }
     revNotices();
   });
+  setInterval(rotPollSup,60000); setTimeout(rotPollSup,2500);
   const unlock=()=>{ try{ const C=window.__ac||(window.__ac=new (window.AudioContext||window.webkitAudioContext)()); if(C.state==='suspended') C.resume(); }catch(e){} };
   document.addEventListener('pointerdown',unlock,{once:true});
 }
@@ -1077,9 +1080,12 @@ function openBell(){
       <span>Pedida por <b>${esc(r.sol.por)}</b>${r.sol.nota?' · “'+esc(r.sol.nota)+'”':''}</span>
       <span class="hint">${r.ate?'🚶 '+esc(r.ate.por)+' va en camino ('+esc(ago(r.ate.t))+')':'Nadie la atiende todavía'}</span>
       <div class="row">${r.ate&&r.ate.por===ME.nombre?'':`<button type="button" class="btn sm primary" data-bl="go" data-u="${esc(l.n)}">🚶 Voy para allá</button>`}<button type="button" class="btn sm" data-bl="ver" data-u="${esc(l.n)}">Abrir ${esc(l.n)}</button></div></div>`; }).join('')
-      :'<div class="empty">No hay ubicaciones esperando revisión.</div>'}`;
+      :(RPEND.length?'':'<div class="empty">No hay ubicaciones esperando revisión.</div>')}
+    ${RPEND.length?`<h3 style="margin:12px 0 6px">🏷 Rotulado</h3>`+RPEND.map(x=>`<div class="rqi"><div class="row"><b style="font-size:16px">${esc(x.u)}</b><span class="hint">${esc(ago(x.t))}</span></div><span>${x.tipo==='ayu'?'🆘 Pide ayuda':'✅ Pide revisión'}: <b>${esc(x.p||'')}</b>${x.n?' · “'+esc(x.n)+'”':''}</span><div class="row"><button type="button" class="btn sm primary" data-bl="rot" data-u="${esc(x.u)}">Abrir ${esc(x.u)}</button>${x.tipo==='ayu'?`<button type="button" class="btn sm" data-bl="ayok" data-u="${esc(x.u)}" data-id="${esc(x.id)}">✓ Atendida</button>`:''}</div></div>`).join(''):''}`;
   $('#modal').hidden=false;
-  $('#modalBody').querySelectorAll('[data-bl]').forEach(b=>b.onclick=()=>{ const u=b.dataset.u; const l=LOCS.find(x=>x.n===u); markSeen(l?revKeys(l):[]); if(b.dataset.bl==='go'){ locRev(u,'atender',''); toast('Se avisó que va en camino'); } goLoc(u); });
+  $('#modalBody').querySelectorAll('[data-bl]').forEach(b=>b.onclick=()=>{ const u=b.dataset.u;
+    if(b.dataset.bl==='rot'){ closeModal(); showTab('rot'); rotOpen(u); return; }
+    if(b.dataset.bl==='ayok'){ run('api_g_rotAyudaOk',u,b.dataset.id).then(async()=>{ await rotPollSup(); openBell(); }).catch(e=>toast(errMsg(e))); return; } const l=LOCS.find(x=>x.n===u); markSeen(l?revKeys(l):[]); if(b.dataset.bl==='go'){ locRev(u,'atender',''); toast('Se avisó que va en camino'); } goLoc(u); });
 }
 /* avisos: el supervisor ve solicitudes nuevas; el contador ve cuando lo atienden, lo devuelven o lo cierran */
 const seenKey = () => 'revSeen:'+(ME?ME.id:'');
@@ -1087,6 +1093,15 @@ function seenSet2(){ return new Set(LS.get(seenKey(),[])); }
 function markSeen(keys){ if(!keys||!keys.length) return; const S=seenSet2(); keys.forEach(k=>S.add(k)); LS.set(seenKey(),[...S].slice(-300)); }
 function revKeys(l){ const r=l.rev||{}, k=[]; if(r.sol) k.push(l.n+'|s|'+r.sol.t); if(r.ate) k.push(l.n+'|a|'+r.ate.t); if(r.res) k.push(l.n+'|r|'+r.res.t); return k; }
 const RANG=new Set(); let revInit=false;
+/* Avisos de Rotulado para el encargado: quienes rotulan piden revisión o ayuda y le llega a la campana a todo supervisor/administrador */
+let RPEND=[];
+async function rotPollSup(){
+  if(!ME||(ME.lvl||1)<2||document.visibilityState!=='visible') return;
+  try{ const r=await run('api_rot_estado'), L=[];
+    (r.ubics||[]).forEach(e=>{ if(e.rev&&e.rev.e==='revision'&&e.rev.pid!==ME.id) L.push({k:'rot|'+e.u+'|r|'+e.rev.t,u:e.u,tipo:'rev',p:e.rev.p,n:e.rev.n,t:e.rev.t});
+      (e.ayu||[]).forEach(a=>{ if(a.pid!==ME.id) L.push({k:'rot|'+a.id,u:e.u,tipo:'ayu',p:a.p,n:a.n,t:a.t,id:a.id}); }); });
+    RPEND=L; revNotices(); }catch(e){}
+}
 function revNotices(){
   if(!ME||!LOCS.length) return;
   const sup=(ME.lvl||1)>=2, S=seenSet2(), items=[];
@@ -1097,6 +1112,8 @@ function revNotices(){
   const P=pendingRevs();
   if(sup){
     const bd=$('#bellBadge'); bd.hidden=!P.length; bd.textContent=P.length;
+    bd.hidden=!(P.length+RPEND.length); bd.textContent=P.length+RPEND.length;
+    RPEND.forEach(x=>{ if(S.has(x.k)) return; items.push({k:x.k,u:x.u,cls:x.tipo==='ayu'?'warn':'',rot:1,id:x.id||'',ayu:x.tipo==='ayu',h:x.tipo==='ayu'?`🆘 ${esc(x.u)}: ${esc((x.p||'').split(' ')[0])} pide ayuda (rotulado)`:`🏷 ${esc(x.u)} pide revisión (rotulado)`,b:`${esc(x.p||'')} · ${esc(ago(x.t))}${x.n?' · “'+esc(x.n)+'”':''}`}); });
     P.forEach(l=>{ const r=l.rev, k=l.n+'|s|'+r.sol.t; if(!S.has(k) && r.sol.uid!==ME.id) items.push({k,u:l.n,cls:'',h:`🔔 ${esc(l.n)} solicita revisión`,b:`${esc(r.sol.por)} · ${esc(ago(r.sol.t))}${r.sol.nota?' · “'+esc(r.sol.nota)+'”':''}${r.ate?'<br>🚶 '+esc(r.ate.por)+' ya va en camino':''}`,go:!r.ate}); });
   }
   LOCS.forEach(l=>{ const r=l.rev; if(!r||!r.sol||r.sol.uid!==ME.id) return;
@@ -1105,7 +1122,7 @@ function revNotices(){
   });
   const box=$('#revAlert');
   if(!items.length){ box.hidden=true; box.innerHTML=''; return; }
-  box.innerHTML=items.map(x=>`<div class="ra ${x.cls}"><b class="h">${x.h}</b><span>${x.b}</span><div class="row">${x.go?`<button type="button" class="btn sm primary" data-ra="go" data-k="${esc(x.k)}" data-u="${esc(x.u)}">🚶 Voy para allá</button>`:''}<button type="button" class="btn sm" data-ra="ver" data-k="${esc(x.k)}" data-u="${esc(x.u)}">Ver ${esc(x.u)}</button><button type="button" class="btn sm ghost" data-ra="ok" data-k="${esc(x.k)}" data-u="${esc(x.u)}">Entendido</button></div></div>`).join('');
+  box.innerHTML=items.map(x=>`<div class="ra ${x.cls}"><b class="h">${x.h}</b><span>${x.b}</span><div class="row">${x.go?`<button type="button" class="btn sm primary" data-ra="go" data-k="${esc(x.k)}" data-u="${esc(x.u)}">🚶 Voy para allá</button>`:''}${x.ayu?`<button type="button" class="btn sm" data-ra="ayok" data-k="${esc(x.k)}" data-u="${esc(x.u)}" data-id="${esc(x.id)}">✓ Atendida</button>`:''}<button type="button" class="btn sm" data-ra="${x.rot?'rver':'ver'}" data-k="${esc(x.k)}" data-u="${esc(x.u)}">${x.rot?'Abrir':'Ver'} ${esc(x.u)}</button><button type="button" class="btn sm ghost" data-ra="ok" data-k="${esc(x.k)}" data-u="${esc(x.u)}">Entendido</button></div></div>`).join('');
   box.hidden=false;
   const fresh=items.filter(x=>!RANG.has(x.k)); fresh.forEach(x=>RANG.add(x.k));
   if(fresh.length) ping();

@@ -1307,8 +1307,10 @@ function api_g_rotAyudaOk(tok, ubic, id) {
 /** Gestión (administrador): activar el aviso por correo y a qué dirección; probar = manda un correo de prueba. */
 function api_g_rotAviso(tok, on, mail, probar) {
   var u = auth_(tok, 'Administrador'), p = PropertiesService.getScriptProperties();
-  mail = String(mail || '').trim().slice(0, 120);
-  if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw valErr_('Correo no válido.');
+  mail = String(mail || '').trim().slice(0, 400);
+  mail = mail.replace(/[;\s]+/g, ',').replace(/^,+|,+$/g, '').replace(/,{2,}/g, ',');   // varios correos separados por coma
+  if (mail.split(',').some(function (m) { return m && !/^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(m); })) throw valErr_('Correo no válido. Para varios, sepárelos con coma.');
+  if (mail.split(',').length > 10) throw valErr_('Máximo 10 correos.');
   p.setProperty('rotAvisoOn', on ? '1' : '0'); p.setProperty('rotAvisoMail', mail);
   if (probar) {
     var to = mail; if (!to) { try { to = Session.getEffectiveUser().getEmail(); } catch (x) {} }
