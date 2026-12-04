@@ -1060,7 +1060,7 @@ function api_g_fijarQuitar(tok, keys) {
  * Reglas: un código solo lo recibe una persona a la vez (reserva con candado de documento, vence a las 3 horas);
  * quien rotula ve únicamente sus códigos, así dos personas en la misma aula nunca repiten un número.
  * ====================================================================== */
-var ROT_RESERVA_MS = 3 * 3600 * 1000, ROT_TRAMO = 10;
+var ROT_RESERVA_MS = 3 * 3600 * 1000, ROT_TRAMO = 10, ROT_REV = 'REV:ESTADO';
 function rotPlanFila_(ubic) {
   var k = norm_(ubic), rows = gRows_(GS.ROP);
   for (var i = 0; i < rows.length; i++) if (norm_(rows[i][0]) === k) return { row: i, r: rows[i] };
@@ -1071,6 +1071,10 @@ function rotAvRows_() {
   return gRows_(GS.ROA).filter(function (r) { return str_(r[0]).trim(); }).map(function (r) {
     return { u: str_(r[0]).trim(), c: str_(r[1]).trim(), e: str_(r[2]).trim(), pid: str_(r[3]).trim(), p: str_(r[4]), t: ms_(r[5]), n: str_(r[6]) };
   });
+}
+/** Una ubicación pedida a revisión o ya completada no se modifica (salvo el encargado). */
+function rotBloqueada_(rv, u) {
+  if (rv && u.lvl < 2 && (rv.e === 'revision' || rv.e === 'completada')) throw valErr_(rv.e === 'revision' ? 'Esta ubicación está en revisión. Cancele la solicitud si necesita cambiar algo.' : 'Esta ubicación ya fue revisada y completada.');
 }
 /** Una reserva vencida cuenta como libre. */
 function rotVivo_(a, now) { return a && (a.e !== 'reservado' || now - a.t < ROT_RESERVA_MS) && a.e !== 'libre'; }
@@ -1132,10 +1136,18 @@ function rotEstado_(u) {
     A.forEach(function (a) { if (codes[a.c]) map[a.c] = a; });
     var hechos = 0, act = {}, notas = [];
     Object.keys(map).forEach(function (c) { var a = map[c]; if (a.e === 'escrito' || a.e === 'verificado') { hechos++; } else if (a.e === 'reservado' && now - a.t < ROT_RESERVA_MS) act[a.p] = (act[a.p] || 0) + 1; });
-    A.forEach(function (a) { if (a.c.indexOf('GRP:') === 0) notas.push({ k: a.c.split(':')[1], e: a.e, p: a.p, t: a.t, n: a.n }); });
-    return { u: str_(r[0]), t: ms_(r[1]), por: str_(r[2]), n: tot, hechos: hechos, activos: Object.keys(act).map(function (p) { return { p: p, n: act[p] }; }), notas: u.lvl >= 2 ? notas : notas.length };
+    var rev = null, ayu = [];
+    A.forEach(function (a) {
+      if (a.c.indexOf('GRP:') === 0) notas.push({ k: a.c.split(':')[1], e: a.e, p: a.p, t: a.t, n: a.n });
+      else if (a.c === ROT_REV && (a.e === 'revision' || a.e === 'completada' || a.e === 'devuelta')) rev = { e: a.e, p: a.p, pid: a.pid, t: a.t, n: a.n };
+      else if (a.c.indexOf('AYU:') === 0 && a.e === 'ayuda' && (u.lvl >= 2 || a.pid === u.id)) ayu.push({ id: a.c, p: a.p, pid: a.pid, t: a.t, n: a.n });
+    });
+    return { u: str_(r[0]), t: ms_(r[1]), por: str_(r[2]), n: tot, hechos: hechos, activos: Object.keys(act).map(function (p) { return { p: p, n: act[p] }; }), notas: u.lvl >= 2 ? notas : notas.length, rev: rev, ayu: ayu };
   });
-  return { ubics: out, now: now, yo: u.id };
+  var res = { ubics: out, now: now, yo: u.id };
+  if (u.lvl >= 2) res.pend = out.reduce(function (n, x) { return n + (x.rev && x.rev.e === 'revision' ? 1 : 0) + x.ayu.length; }, 0);
+  if (u.lvl >= 3) { var pp = PropertiesService.getScriptProperties(); res.aviso = { on: pp.getProperty('rotAvisoOn') === '1', mail: pp.getProperty('rotAvisoMail') || '' }; }
+  return res;
 }
 /** Gestión: quién está rotulando qué ahora (reservas vigentes) y qué ha escrito cada persona. Una fila por persona + ubicación + grupo del plan. */
 function api_g_rotQuien(tok) {
@@ -1156,18 +1168,111 @@ function api_g_rotQuien(tok) {
   var filas = Object.keys(out).map(function (k) { return out[k]; }).sort(function (x, y) { return (y.res > 0) - (x.res > 0) || y.ult - x.ult; });
   return { now: now, filas: filas.slice(0, 400) };
 }
+/** Avisa por correo al encargado (si lo activó en Gestión). Nunca rompe la acción: si falla el correo, se ignora. */
+function rotAvisar_(clave, asunto, cuerpo) {
+  try {
+    var p = PropertiesService.getScriptProperties();
+    if (p.getProperty('rotAvisoOn') !== '1') return;
+    if (bumpCount_('rotmail:' + clave, 600) > 1) return;
+    var to = p.getProperty('rotAvisoMail') || '';
+    if (!to) { try { to = Session.getEffectiveUser().getEmail(); } catch (x) {} }
+    if (!to) return;
+    MailApp.sendEmail(to, '[Inventario] ' + asunto, cuerpo + '\n\nAbra Gestión › Rotulado en físico: https://diego291.github.io/inventario-cedhra/?gestion');
+  } catch (e) {}
+}
+/** Quien rotula pide revisión al terminar la ubicación; el encargado la completa o la devuelve. accion: solicitar | cancelar | completar | devolver | reabrir. */
+function api_rot_revision(tok, ubic, accion, nota) {
+  var u = auth_(tok), sup = u.lvl >= 2;
+  if (['solicitar', 'cancelar', 'completar', 'devolver', 'reabrir'].indexOf(accion) < 0) throw valErr_('Acción no válida.');
+  if (!sup && (accion === 'completar' || accion === 'devolver' || accion === 'reabrir')) throw valErr_('Solo el encargado puede revisar la ubicación.');
+  nota = String(nota || '').trim().slice(0, 200);
+  if (accion === 'devolver' && !nota) throw valErr_('Escriba qué hay que corregir.');
+  var r = withLock_(function () {
+    var f = rotPlanFila_(ubic); if (!f) throw valErr_('Esa ubicación no tiene plan de rotulado.');
+    var k = norm_(ubic), cur = null, set = {}, av = {}, now = Date.now(), tot = 0, hechos = 0;
+    rotGrupos_(f.r).forEach(function (g) { g.c.forEach(function (c) { set[c] = 1; tot++; }); });
+    rotAvRows_().forEach(function (a) { if (norm_(a.u) !== k) return; if (a.c === ROT_REV) cur = a; else if (set[a.c]) av[a.c] = a; });
+    var ce = cur ? cur.e : '';
+    Object.keys(set).forEach(function (c) { var a = av[c]; if (a && (a.e === 'escrito' || a.e === 'verificado')) hechos++; });
+    var e;
+    if (accion === 'solicitar') {
+      if (ce === 'revision') throw valErr_('Ya hay una solicitud de revisión de esta ubicación.');
+      if (ce === 'completada') throw valErr_('Esta ubicación ya está completada.');
+      if (hechos < tot) throw valErr_('Todavía faltan ' + (tot - hechos) + ' códigos por marcar. Si no puede terminarlos, use «Pedir ayuda».');
+      e = 'revision';
+    } else if (accion === 'cancelar') {
+      if (ce !== 'revision') throw valErr_('No hay solicitud que cancelar.');
+      if (!sup && cur.pid !== u.id) throw valErr_('Solo quien la pidió puede cancelarla.');
+      e = 'libre';
+    } else if (accion === 'completar') {
+      if (ce !== 'revision') throw valErr_('Esta ubicación no está en revisión.');
+      e = 'completada';
+    } else if (accion === 'devolver') {
+      if (ce !== 'revision') throw valErr_('Esta ubicación no está en revisión.');
+      e = 'devuelta';
+    } else { if (ce !== 'completada') throw valErr_('Esta ubicación no está completada.'); e = 'libre'; }
+    rotUpsert_([[ubic, ROT_REV, e, u.id, u.nombre, now, nota]]);
+    log_(u, 'Rotulado: ' + accion, '', ubic + (nota ? ' · ' + nota : ''), u.dev);
+    return { e: e };
+  });
+  if (accion === 'solicitar') rotAvisar_('rev:' + norm_(ubic), 'Revisión pedida: ' + ubic, u.nombre + ' terminó de rotular ' + ubic + ' y pide que la revise.' + (nota ? '\nNota: ' + nota : ''));
+  return r;
+}
+/** Cualquier persona pide ayuda al encargado desde una ubicación. */
+function api_rot_ayuda(tok, ubic, texto) {
+  var u = auth_(tok), tx = String(texto || '').trim().slice(0, 200);
+  var r = withLock_(function () {
+    if (!rotPlanFila_(ubic)) throw valErr_('Esa ubicación no tiene plan de rotulado.');
+    var abiertas = rotAvRows_().filter(function (a) { return a.pid === u.id && a.c.indexOf('AYU:') === 0 && a.e === 'ayuda'; }).length;
+    if (abiertas >= 5) throw valErr_('Ya tiene 5 avisos de ayuda sin atender. Espere a que el encargado los revise.');
+    var now = Date.now();
+    rotUpsert_([[ubic, 'AYU:' + now.toString(36) + Math.floor(Math.random() * 1296).toString(36), 'ayuda', u.id, u.nombre, now, tx]]);
+    log_(u, 'Rotulado: pide ayuda', '', ubic + (tx ? ' · ' + tx : ''), u.dev);
+    return { ok: true };
+  });
+  rotAvisar_('ayu:' + u.id + ':' + norm_(ubic), 'Pide ayuda: ' + ubic, u.nombre + ' pide ayuda en ' + ubic + '.' + (tx ? '\nDetalle: ' + tx : ''));
+  return r;
+}
+/** Gestión: marca una petición de ayuda como atendida. */
+function api_g_rotAyudaOk(tok, ubic, id) {
+  var u = auth_(tok, 'Supervisor'), k = norm_(ubic);
+  return withLock_(function () {
+    var a = rotAvRows_().filter(function (x) { return norm_(x.u) === k && x.c === String(id); })[0];
+    if (!a) throw valErr_('Ese aviso ya no existe.');
+    rotUpsert_([[ubic, a.c, 'atendida', a.pid, a.p, Date.now(), a.n]]);
+    log_(u, 'Rotulado: ayuda atendida', '', ubic + ' · ' + a.p, u.dev);
+    return rotEstado_(u);
+  });
+}
+/** Gestión (administrador): activar el aviso por correo y a qué dirección; probar = manda un correo de prueba. */
+function api_g_rotAviso(tok, on, mail, probar) {
+  var u = auth_(tok, 'Administrador'), p = PropertiesService.getScriptProperties();
+  mail = String(mail || '').trim().slice(0, 120);
+  if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw valErr_('Correo no válido.');
+  p.setProperty('rotAvisoOn', on ? '1' : '0'); p.setProperty('rotAvisoMail', mail);
+  if (probar) {
+    var to = mail; if (!to) { try { to = Session.getEffectiveUser().getEmail(); } catch (x) {} }
+    if (!to) throw valErr_('Escriba el correo al que quiere recibir los avisos.');
+    try { MailApp.sendEmail(to, '[Inventario] Prueba de aviso', 'Si recibe este correo, los avisos de rotulado (revisión y ayuda) llegarán a esta dirección.'); }
+    catch (e) { throw valErr_('No se pudo enviar el correo: ' + e.message + '. Si pide permisos, abra el editor de Apps Script y autorice el envío de correo.'); }
+  }
+  log_(u, 'Rotulado: aviso por correo', '', (on ? 'activado' : 'desactivado') + (mail ? ' · ' + mail : ''), u.dev);
+  return rotEstado_(u);
+}
 function api_rot_estado(tok) { var u = auth_(tok); return rotEstado_(u); }
 /** Plan de una ubicación + avance de sus códigos. */
 function api_rot_ubic(tok, ubic) {
   var u = auth_(tok), f = rotPlanFila_(ubic);
   if (!f) throw valErr_('Esa ubicación no tiene plan de rotulado. Pida al encargado que lo publique.');
-  var now = Date.now(), k = norm_(ubic), av = {}, notas = [];
+  var now = Date.now(), k = norm_(ubic), av = {}, notas = [], rev = null, ayu = [];
   rotAvRows_().forEach(function (a) {
     if (norm_(a.u) !== k) return;
     if (a.c.indexOf('GRP:') === 0) { notas.push({ k: a.c.split(':')[1], e: a.e, p: a.p, t: a.t, n: a.n }); return; }
+    if (a.c === ROT_REV) { if (a.e === 'revision' || a.e === 'completada' || a.e === 'devuelta') rev = { e: a.e, p: a.p, pid: a.pid, t: a.t, n: a.n }; return; }
+    if (a.c.indexOf('AYU:') === 0) { if (a.e === 'ayuda' && (u.lvl >= 2 || a.pid === u.id)) ayu.push({ id: a.c, p: a.p, t: a.t, n: a.n }); return; }
     if (rotVivo_(a, now)) av[a.c] = { e: a.e, pid: a.pid, p: a.p, t: a.t };
   });
-  return { u: str_(f.r[0]), t: ms_(f.r[1]), groups: rotGrupos_(f.r), av: av, notas: notas, yo: u.id, now: now };
+  return { u: str_(f.r[0]), t: ms_(f.r[1]), groups: rotGrupos_(f.r), av: av, notas: notas, rev: rev, ayu: ayu, sup: u.lvl >= 2, yo: u.id, now: now };
 }
 /** Escribe o actualiza filas de avance (clave ubicación + código). items = [[ubic, código, estado, pid, persona, ms, nota]]. Llamar dentro del candado. */
 function rotUpsert_(items) {
@@ -1196,6 +1301,7 @@ function api_rot_tomar(tok, ubic, gk, cant) {
     var g = rotGrupos_(f.r).filter(function (x) { return x.k === String(gk); })[0]; if (!g) throw valErr_('Ese grupo ya no existe en el plan.');
     var now = Date.now(), k = norm_(ubic), av = {};
     rotAvRows_().forEach(function (a) { if (norm_(a.u) === k && a.c.indexOf('GRP:') !== 0) av[a.c] = a; });
+    rotBloqueada_(av[ROT_REV], u);
     var mios = g.c.filter(function (c) { var a = av[c]; return a && a.e === 'reservado' && a.pid === u.id && now - a.t < ROT_RESERVA_MS; });
     if (mios.length) return { codes: mios, nuevos: 0 };
     var libres = g.c.filter(function (c) { return !rotVivo_(av[c], now); }).slice(0, cant);
@@ -1212,6 +1318,7 @@ function api_rot_marcar(tok, ubic, items) {
     var set = {}; rotGrupos_(f.r).forEach(function (g) { g.c.forEach(function (c) { set[c] = 1; }); });
     var now = Date.now(), k = norm_(ubic), av = {};
     rotAvRows_().forEach(function (a) { if (norm_(a.u) === k && a.c.indexOf('GRP:') !== 0) av[a.c] = a; });
+    rotBloqueada_(av[ROT_REV], u);
     var ok = [], conf = [], rows = [];
     items.forEach(function (it) {
       var c = String((it && it.c) || '').trim().toUpperCase(), e = String((it && it.e) || '');
