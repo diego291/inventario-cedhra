@@ -1357,8 +1357,12 @@ function api_rot_marcar(tok, ubic, items) {
     items.forEach(function (it) {
       var c = String((it && it.c) || '').trim().toUpperCase(), e = String((it && it.e) || '');
       if (!set[c]) throw valErr_('El código ' + c + ' no está en el plan de ' + ubic + '.');
-      if (['escrito', 'verificado', 'libre'].indexOf(e) < 0) throw valErr_('Estado no válido.');
+      if (['escrito', 'verificado', 'libre', 'reservado'].indexOf(e) < 0) throw valErr_('Estado no válido.');
       var a = av[c];
+      if (e === 'reservado') {   // deshacer un «escrito» por error: vuelve a ser un código reservado de la misma persona
+        if (a && a.pid === u.id && (a.e === 'escrito' || a.e === 'verificado')) { rows.push([ubic, c, 'reservado', u.id, u.nombre, now, '']); ok.push(c); }
+        return;
+      }
       if (e === 'libre') {
         if (a && (a.pid === u.id || u.lvl >= 2)) { rows.push([ubic, c, 'libre', '', '', now, '']); ok.push(c); }
         return;

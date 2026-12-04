@@ -1173,10 +1173,10 @@ async function rotOpen(u){
   rotRender();
 }
 function rotStats(g){
-  const av=ROT.data.av, yo=ROT.data.yo, S={hechos:0,mias:[],otros:{},libres:0};
+  const av=ROT.data.av, yo=ROT.data.yo, S={hechos:0,mias:[],otros:{},libres:0,escr:[]};
   g.c.forEach(c=>{ const a=av[c];
     if(!a){ S.libres++; return; }
-    if(a.e==='escrito'||a.e==='verificado') S.hechos++;
+    if(a.e==='escrito'||a.e==='verificado'){ S.hechos++; if(a.pid===yo||ROT.data.sup) S.escr.push(c); }
     else if(a.e==='reservado'){ if(a.pid===yo) S.mias.push(c); else S.otros[a.p]=(S.otros[a.p]||0)+1; }
     else S.libres++; });
   return S;
@@ -1187,7 +1187,7 @@ function rotGrp(x){
   const z=String(x.z||'').trim(); if(z) return {o:0,i:0,n:z};
   const k=ROT_TIPO.findIndex(r=>r[0].test(x.tp||'')); return k<0?{o:2,i:0,n:'Otras'}:{o:1,i:k,n:ROT_TIPO[k][1]};
 }
-function rotToggle(e){ const d=e.target; if(!d||!d.classList||!d.classList.contains('rt-dg')) return; ROT.og[d.dataset.g]=d.open; LS.set('rotOg',ROT.og); }
+function rotToggle(e){ const d=e.target; if(d&&d.classList&&d.classList.contains('rt-esc')){ ROT.eo=d.open?ROT.open:''; return; } if(!d||!d.classList||!d.classList.contains('rt-dg')) return; ROT.og[d.dataset.g]=d.open; LS.set('rotOg',ROT.og); }
 function rotAgrupa(L){
   const A=L.map((x,i)=>({x,i,g:rotGrp(x)}));
   A.sort((a,b)=>a.g.o-b.g.o||(a.g.o===0?a.g.n.localeCompare(b.g.n,'es',{numeric:true}):a.g.i-b.g.i)||a.x.u.localeCompare(b.x.u,'es',{numeric:true}));
@@ -1220,7 +1220,7 @@ function rotRender(){
     ${rotFotoBox()}
     ${ord.map(({g,S})=>rotGroup(g,S)).join('')}`;
   $('#rotBack').onclick=rotBack;
-  box.onclick=rotClick; box.onchange=e=>{ const i=e.target.closest('[data-rotfoto]'); if(i) rotFotoInput(i); };
+  box.addEventListener('toggle',rotToggle,true); box.onclick=rotClick; box.onchange=e=>{ const i=e.target.closest('[data-rotfoto]'); if(i) rotFotoInput(i); };
   rotPendMsg();
 }
 function rotBack(){ ROT.u=''; ROT.data=null; ROT.est=null; rotRender(); rotLoad(); }
@@ -1243,6 +1243,7 @@ function rotGroup(g,S){
     body.push(`<button class="btn primary" data-act="take" data-n="10" type="button">Tomar los siguientes ${Math.min(10,S.libres)} códigos</button>`);
     if(S.libres>10) body.push(`<div class="row"><button class="btn" data-act="take" data-n="5" type="button">Tomar 5</button><button class="btn" data-act="take" data-n="20" type="button">Tomar 20</button></div>`);
   } else body.push('<div class="hint">Todos los códigos restantes los tienen otras personas en este momento.</div>');
+  if(S.escr.length) body.push(`<details class="rt-esc"${ROT.eo===g.k?' open':''}><summary class="hint" style="cursor:pointer">¿Se equivocó? Corregir códigos ya marcados (${S.escr.length})</summary>${S.escr.map(c=>{ const a=ROT.data.av[c], mio=a.pid===ROT.data.yo; return `<div class="rt-c" data-c="${esc(c)}"><div class="cd">${rotCode(c)}<small>${a.e==='verificado'?'verificado':'escrito'}${mio?'':' por '+esc((a.p||'').split(' ')[0])}</small></div><button class="btn" data-act="undo" data-c="${esc(c)}" data-m="${mio?1:0}" type="button">↩ Deshacer</button></div>`; }).join('')}</details>`);
   body.push(`<div class="row"><button class="btn" data-act="nota" data-t="tenia" type="button">Ya tiene código</button><button class="btn" data-act="nota" data-t="faltan" type="button">Faltan bienes</button><button class="btn" data-act="nota" data-t="sobran" type="button">Sobran bienes</button></div>`);
   return `<div class="rt-g${g.m?' malo':''}">${head}<div class="rt-gb">${body.join('')}</div></div>`;
 }
@@ -1284,6 +1285,7 @@ async function rotClick(ev){
   if(a==='ok') rotMarcar([{c:b.dataset.c,e:b.dataset.e}]);
   else if(a==='all') rotMarcar(S.mias.map(c=>({c,e:b.dataset.e})));
   else if(a==='free') rotMarcar(S.mias.map(c=>({c,e:'libre'})));
+  else if(a==='undo'){ ROT.eo=g.k; rotMarcar([{c:b.dataset.c,e:b.dataset.m==='1'?'reservado':'libre'}]); }
   else if(a==='take'){
     b.disabled=true; b.textContent='Reservando…';
     try{ const r=await run('api_rot_tomar',D.u,g.k,+b.dataset.n); ROT.data=await run('api_rot_ubic',D.u); if(!r.codes.length) toast('No quedan códigos libres en este grupo.'); }
