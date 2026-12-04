@@ -21,7 +21,7 @@ function auData() {
   R.cod.forEach(c => {
     const k = c.E || '(sin ubicación)'; let u = U.get(k);
     if (!u) U.set(k, u = { u: k, tipo: (c.row && c.row.D) || '', L: [], rows: new Map(), fam: new Map(), fijos: 0, sinfij: 0, rotos: 0, con: 0, rec: 0, nue: 0, malo: 0, dup: 0, sin: 0, conf: 0 });
-    const st = c.R === 'Conservado' ? 'con' : c.R === 'NUEVO' ? 'nue' : 'rec'; u[st]++;
+    const st = c.R === 'Conservado' ? 'con' : c.R === 'NUEVO' && !c.alias ? 'nue' : 'rec'; u[st]++;
     if (norm(c.F) === 'MALO') u.malo++;
     const bad = !c.B ? 'sin' : cnt[c.B] > 1 ? 'dup' : (eff[c.B] === 'descargo' || eff[c.B] === 'eliminar') && !(c.alias && ((D.dec || {})[c.key] || {}).d === 'codigo') ? 'conf' : ''; if (bad) u[bad]++;
     c.__bad = bad; u.L.push(c);
@@ -52,7 +52,7 @@ function auProb(u) {
   const dup = u.L.filter(c => c.__bad === 'dup').map(c => { const otros = R.cod.filter(x => x !== c && x.B === c.B); return mk(c, `También lo lleva: ${otros.map(x => `<b>${esc(String(x.C || '').replace(/^🔒 ?/, ''))}</b> en <b>${esc(x.E)}</b> (${esc(x.R === 'NUEVO' ? 'nuevo' : x.R === 'Conservado' ? 'conserva' : 'recicla')})`).join(' · ')}`); });
   const conf = u.L.filter(c => c.__bad === 'conf').map(c => { const d = (dec[c.B] || {}).d, e = d || 'descargo'; return mk(c, `Marcado como <b>${esc(e)}</b>${d ? '' : ' (propuesta)'} en Confirmar pero se le asigna a este bien · ${go(c, 'ver en Confirmar')}`); });
   const sin = u.L.filter(c => c.__bad === 'sin').map(c => mk(c, 'Este bien no recibió código'));
-  const malo = u.L.filter(c => norm(c.F) === 'MALO').map(c => mk(c, `Calidad MALO · lleva ${esc(c.R === 'NUEVO' ? 'código nuevo' : c.R === 'Conservado' ? 'su código' : 'código reciclado')}`));
+  const malo = u.L.filter(c => norm(c.F) === 'MALO').map(c => mk(c, `Calidad MALO · lleva ${esc(c.R === 'NUEVO' && !c.alias ? 'código nuevo' : c.R === 'Conservado' ? 'su código' : 'código reciclado')}`));
   const h = sec('🔁 Códigos repetidos', '#C62828', dup, 'el mismo código está asignado a más de un bien') + sec('⛔ Con código en descargo/eliminar', '#C62828', conf, 'el código sale del inventario pero se está usando para un bien contado') + sec('❓ Bienes sin código', '#C62828', sin, '') + sec('🛠 En mal estado', '#6B7280', malo, 'bienes contados en calidad MALO');
   return h ? `<details open style="margin:6px 0"><summary style="cursor:pointer"><b>Detalle de lo que marca alerta</b></summary>${h}</details>` : '';
 }
@@ -85,7 +85,7 @@ MODS.asigubic = {
 const au99 = c => /99$/.test(String(c.D));
 const auObs = c => String((c.row && c.row.src && c.row.src.obs) || '').replace(/\[REVISAR:[^\]]*\]/g, '').replace(/\s*[\r\n]+\s*/g, ' / ').trim();
 const auQue = c => auObs(c) || '⚠ sin detalle en observaciones';
-const auEst = c => c.R === 'Conservado' ? 'Conserva' : c.R === 'NUEVO' ? 'Nuevo' : 'Recicla';
+const auEst = c => c.R === 'Conservado' ? 'Conserva' : c.R === 'NUEVO' && !c.alias ? 'Nuevo' : 'Recicla';
 function auRuns(L, key) {
   const A = L.map(c => ({ c, s: auSuf(c.B) })).filter(x => x.s).sort((a, b) => (a.s.p > b.s.p ? 1 : a.s.p < b.s.p ? -1 : a.s.n - b.s.n)), out = [];
   let i = 0;
@@ -95,8 +95,8 @@ function auRuns(L, key) {
 }
 function auAntes(items) {
   if (!auAntes.I || auAntes.R !== R) { auAntes.I = {}; R.inv.forEach(o => { auAntes.I[o.code] = o.T || ''; }); auAntes.R = R; }
-  const S = [...new Set(items.filter(c => c.R !== 'NUEVO').map(c => auAntes.I[c.B] || '(sin ubic.)'))];
-  return items.every(c => c.R === 'NUEVO') ? '—' : S.slice(0, 3).join(', ') + (S.length > 3 ? ' +' + (S.length - 3) : '');
+  const S = [...new Set(items.filter(c => c.R !== 'NUEVO' || c.alias).map(c => auAntes.I[c.B] || '(sin ubic.)'))];
+  return items.every(c => c.R === 'NUEVO' && !c.alias) ? '—' : S.slice(0, 3).join(', ') + (S.length > 3 ? ' +' + (S.length - 3) : '');
 }
 const auTCss = `<style>.tr th{background:#1F3864;color:#fff;font-size:8pt;padding:3pt;text-align:left}.tr td{border-bottom:.5pt solid #ccc;padding:2.5pt 3pt;font-size:8.5pt;vertical-align:top}.tr td.cd{font-family:Consolas,monospace;font-weight:bold;white-space:nowrap}.tr td.n{text-align:right}.tr tr{page-break-inside:avoid}.tr h2{font-size:10pt;color:#1F3864;margin:9pt 0 2pt;page-break-after:avoid}${auCss}</style>`;
 const auEstTag = e => `<span class="au-t ${e === 'Conserva' ? 'co' : e === 'Recicla' ? 'rc' : 'nu'}">${e}</span>`;
