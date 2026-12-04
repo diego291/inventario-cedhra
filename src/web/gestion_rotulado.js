@@ -51,8 +51,7 @@ function rotData() {
 async function rotCargar(force) {
   const s = UI.rot; if (s.loading || (s.est && !force)) return;
   s.loading = true; s.err = '';
-  try { s.est = await api('api_rot_estado'); } catch (e) { s.err = errMsg(e); }
-  try { s.quien = await api('api_g_rotQuien'); } catch (e) { s.quien = null; }
+  try { s.est = await api('api_rot_estado', true); s.quien = s.est.quien || null; } catch (e) { s.err = errMsg(e); s.quien = null; }   // una sola consulta trae el estado y «quién rotula qué»
   s.loading = false; if (MOD === 'rotulado') render();
 }
 const rotEst = nom => ((UI.rot.est && UI.rot.est.ubics) || []).find(x => norm(x.u) === norm(nom));
@@ -158,11 +157,13 @@ Object.assign(ACT, {
 INP.rtQ = debounce(el => { UI.rot.q = el.value; const p = el.selectionStart; render(); const n = $('[data-in="rtQ"]'); if (n) { n.focus(); try { n.setSelectionRange(p, p); } catch (e) {} } }, 250);
 
 /* Aviso dentro de Gestión: cada minuto revisa si hay revisiones o ayudas por atender (insignia en el menú + aviso emergente cuando llega algo nuevo) */
+let rotTk = 0;
 setInterval(async () => {
   if (!D || document.visibilityState !== 'visible' || ($('#app') && $('#app').hidden)) return;
+  if (MOD !== 'rotulado' && (++rotTk % 4)) return;   // dentro de Rotulado se actualiza cada 15 s; en otras pantallas, cada minuto (solo la insignia)
   try {
-    const r = await api('api_rot_estado'); if (!r || r.pend == null) return;
-    UI.rot.est = r;
+    const r = await api('api_rot_estado', MOD === 'rotulado'); if (!r || r.pend == null) return;
+    UI.rot.est = r; if (r.quien) UI.rot.quien = r.quien;
     const b = document.querySelector('.side nav button[data-m="rotulado"]');
     if (b) { let k = b.querySelector('.rtbd'); if (!k) { k = document.createElement('b'); k.className = 'rtbd'; k.style.cssText = 'margin-left:auto;background:#C62828;color:#fff;border-radius:9px;padding:0 7px;font-size:11px'; b.appendChild(k); } k.textContent = r.pend || ''; k.hidden = !r.pend; }
     const vistos = LS.get(rotPollKey, 0);
@@ -172,6 +173,7 @@ setInterval(async () => {
       try { if (window.Notification && Notification.permission === 'granted') new Notification('Rotulado', { body: nuevo }); } catch (e) {}
     }
     LS.set(rotPollKey, r.pend);
-    if (MOD === 'rotulado' && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) render();
+    const sig = JSON.stringify([r.ubics.map(x => [x.u, x.hechos, x.activos, x.rev && x.rev.e, x.nf, (x.ayu || []).length, x.n]), r.quien && r.quien.filas.map(f => [f.pid, f.u, f.d, f.res, f.esc, f.desde, f.hasta])]), cambio = sig !== UI.rot.sig;   // solo se redibuja si algo cambió (así no salta la pantalla)
+    if (cambio && MOD === 'rotulado' && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) { UI.rot.sig = sig; render(); }
   } catch (e) {}
-}, 60000);
+}, 15000);

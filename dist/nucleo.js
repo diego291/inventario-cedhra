@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.44.2';
+var NUCLEO_VERSION = '9.44.3';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -2595,12 +2595,13 @@ function api_g_rotQuitar(tok, ubic) {
     return rotEstado_(u);
   });
 }
-function rotEstado_(u) {
-  var now = Date.now(), av = rotAvRows_(), por = {}, lm = {};
+function rotEstado_(u, conQuien) {
+  var now = Date.now(), av = rotAvRows_(), por = {}, lm = {}, planes = [];
   try { locsOut_().forEach(function (l) { lm[norm_(l.n)] = l; }); } catch (x) {}
   av.forEach(function (a) { var k = norm_(a.u); (por[k] = por[k] || []).push(a); });
   var out = gRows_(GS.ROP).filter(function (r) { return str_(r[0]).trim(); }).map(function (r) {
     var k = norm_(r[0]), A = por[k] || [], map = {}, tot = 0, grupos = rotGrupos_(r), codes = {};
+    planes.push({ k: k, u: str_(r[0]), grupos: grupos });   // el plan se interpreta una sola vez y lo reutiliza «quién rotula»
     grupos.forEach(function (g) { g.c.forEach(function (c) { codes[c] = 1; tot++; }); });
     A.forEach(function (a) { if (codes[a.c]) map[a.c] = a; });
     var hechos = 0, act = {}, notas = [];
@@ -2616,14 +2617,20 @@ function rotEstado_(u) {
   });
   var res = { ubics: out, now: now, yo: u.id };
   if (u.lvl >= 2) res.pend = out.reduce(function (n, x) { return n + (x.rev && x.rev.e === 'revision' ? 1 : 0) + x.ayu.length; }, 0);
+  if (conQuien && u.lvl >= 2) res.quien = rotQuien_(av, planes, now);
   if (u.lvl >= 3) { var pp = PropertiesService.getScriptProperties(); res.aviso = { on: pp.getProperty('rotAvisoOn') === '1', mail: pp.getProperty('rotAvisoMail') || '' }; }
   return res;
 }
 /** Gestión: quién está rotulando qué ahora (reservas vigentes) y qué ha escrito cada persona. Una fila por persona + ubicación + grupo del plan. */
 function api_g_rotQuien(tok) {
   auth_(tok, 'Supervisor');
-  var now = Date.now(), av = rotAvRows_(), pl = {}, out = {};
-  gRows_(GS.ROP).forEach(function (r) { var k = norm_(r[0]); if (!k) return; var ix = {}; rotGrupos_(r).forEach(function (g) { g.c.forEach(function (c) { ix[c] = g; }); }); pl[k] = { u: str_(r[0]), ix: ix }; });
+  var planes = gRows_(GS.ROP).filter(function (r) { return str_(r[0]).trim(); }).map(function (r) { return { k: norm_(r[0]), u: str_(r[0]), grupos: rotGrupos_(r) }; });
+  return rotQuien_(rotAvRows_(), planes, Date.now());
+}
+/** av = filas de avance, planes = [{k, u, grupos}]. Una fila por persona + ubicación + grupo. */
+function rotQuien_(av, planes, now) {
+  var pl = {}, out = {};
+  planes.forEach(function (p) { var ix = {}; p.grupos.forEach(function (g) { g.c.forEach(function (c) { ix[c] = g; }); }); pl[p.k] = { u: p.u, ix: ix }; });
   av.forEach(function (a) {
     if (a.c.indexOf('GRP:') === 0 || !a.pid) return;
     var P = pl[norm_(a.u)], g = P && P.ix[a.c]; if (!g) return;
@@ -2760,7 +2767,7 @@ function api_g_rotAviso(tok, on, mail, probar) {
   log_(u, 'Rotulado: aviso por correo', '', (on ? 'activado' : 'desactivado') + (mail ? ' · ' + mail : ''), u.dev);
   return rotEstado_(u);
 }
-function api_rot_estado(tok) { var u = auth_(tok); return rotEstado_(u); }
+function api_rot_estado(tok, conQuien) { var u = auth_(tok); return rotEstado_(u, conQuien === true); }
 /** Plan de una ubicación + avance de sus códigos. */
 function api_rot_ubic(tok, ubic) {
   var u = auth_(tok), f = rotPlanFila_(ubic);
