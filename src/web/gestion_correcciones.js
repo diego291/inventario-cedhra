@@ -1,0 +1,90 @@
+/* ---------- Conteo › Correcciones: agregar bienes que faltaron y fijar sus códigos con un rango de correlativos ---------- */
+const CORR = { busy: false, ult: null };
+const corrL = () => ((R.cod || []).find(c => c.L) || {}).L || ((BASE.inv || [])[0] ? BASE.inv[0].code.slice(0, 5) : '11674');
+const corrNom = b => { const x = catBase(b); return x.inst || x.manual || x.descInv || ''; };
+/** Códigos de la familia que ya existen en el inventario anterior, en los agregados o fijados a otro bien. */
+function corrUsados(blk) {
+  const p = corrL() + '-' + blk + '-', m = new Map();
+  (BASE.inv || []).forEach(o => { const c = String(o.code).toUpperCase(); if (c.startsWith(p)) m.set(c, 'el inventario anterior'); });
+  (BASE.extra || []).forEach(o => { const c = String(o.code).toUpperCase(); if (c.startsWith(p)) m.set(c, 'los códigos agregados'); });
+  Object.keys(D.fij || {}).forEach(k => { const v = D.fij[k], c = String((v && v.c) || v || '').toUpperCase(); if (c.startsWith(p)) m.set(c, 'un bien ya fijado'); });
+  return m;
+}
+/** Último correlativo de la familia que se ve en el conteo o en el inventario (incluye los calculados). */
+function corrMax(blk) {
+  const p = corrL() + '-' + blk + '-'; let mx = 0;
+  const ver = c => { c = String(c || '').toUpperCase(); if (c.startsWith(p)) mx = Math.max(mx, parseInt(c.slice(p.length), 10) || 0); };
+  corrUsados(blk).forEach((_, c) => ver(c)); (R.cod || []).forEach(c => ver(c.B));
+  return mx;
+}
+const corrBlk = v => { v = String(v || '').trim(); const m = v.match(/^\d{4}/); if (m) return m[0]; const q = norm(v); const h = (BASE.cat || []).filter(x => x.c && x.usar !== 'No' && norm(corrNom(x.c)) === q)[0]; return h ? h.c : ''; };
+function corrLee() {
+  const g = k => { const e = $('#modal [data-corr="' + k + '"]'); return e ? e.value : ''; };
+  return { u: g('u'), f: g('f'), d: g('d').replace(/\D/g, ''), h: g('h').replace(/\D/g, ''), cal: g('c') || 'b', nota: g('n') };
+}
+function corrCalc() {
+  const v = corrLee(), st = $('#corrSt'), btn = $('#corrBtn'); if (!st || !btn) return null;
+  const blk = corrBlk(v.f), mal = t => { st.innerHTML = `<span style="color:var(--bad)">${t}</span>`; btn.disabled = true; return null; };
+  const info = blk ? `Último correlativo de <b>${blk}</b>${corrNom(blk) ? ' (' + esc(corrNom(blk)) + ')' : ''}: <b class="mono">${String(corrMax(blk)).padStart(4, '0')}</b> · siguiente libre: <b class="mono">${String(corrMax(blk) + 1).padStart(4, '0')}</b>` : '';
+  $('#corrInfo').innerHTML = info;
+  if (!v.u) return mal('Elija la ubicación.');
+  if (!blk || !(BASE.cat || []).some(x => x.c === blk)) return mal('Escriba una familia del catálogo (por ejemplo 1165).');
+  if (!v.d || !v.h) return mal('Escriba desde qué correlativo hasta cuál.');
+  const d = parseInt(v.d, 10), h = parseInt(v.h, 10), n = h - d + 1;
+  if (d < 1 || h > 9999) return mal('Los correlativos van de 0001 a 9999.');
+  if (n < 1) return mal('El correlativo final no puede ser menor que el inicial.');
+  if (n > 500) return mal('Máximo 500 bienes por corrección.');
+  const us = corrUsados(blk), codes = []; let choque = null;
+  for (let i = d; i <= h; i++) { const c = corrL() + '-' + blk + '-' + String(i).padStart(4, '0'); codes.push(c); if (!choque && us.has(c)) choque = [c, us.get(c)]; }
+  if (choque) return mal(`El código <span class="mono">${esc(choque[0])}</span> ya está en ${esc(choque[1])}. Elija otro rango.`);
+  st.innerHTML = `<span style="color:var(--ok)">✓ Se agregarán <b>${fmtN(n)}</b> bien(es) a <b>${esc(v.u)}</b> con los códigos <span class="mono">${esc(codes[0])}</span> → <span class="mono">${esc(codes[n - 1])}</span>.</span>`;
+  btn.disabled = false; btn.textContent = `Agregar ${fmtN(n)} y fijar códigos`;
+  return { v, blk, n, codes };
+}
+function corrHtml() {
+  const locs = (X.act || D.locs || []).map(l => l.n).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })), u = UI.conteo.u || '';
+  const cats = (BASE.cat || []).filter(x => x.c && x.usar !== 'No');
+  return `<h2>🛠 Correcciones del conteo</h2>
+    <p class="hint">Agregue bienes que faltaron en una ubicación y elija usted los códigos (de qué correlativo a cuál). No cambia el registro original: crea uno nuevo y deja los códigos <b>fijados</b>. Después aparecen como NUEVO en Cargo masivo SIGES para cargarlos.</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <label class="field" style="grid-column:1/-1"><span>Ubicación</span><select data-corr="u"><option value="">Elegir…</option>${locs.map(n => `<option${n === u ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+      <label class="field" style="grid-column:1/-1"><span>Familia (bloque o nombre)</span><input data-corr="f" list="corrDl" placeholder="Ej.: 1165" autocomplete="off"><datalist id="corrDl">${cats.map(x => `<option value="${esc(x.c)}">${esc(corrNom(x.c))}</option>`).join('')}</datalist></label>
+      <label class="field"><span>Del correlativo</span><input data-corr="d" inputmode="numeric" maxlength="4" placeholder="0408" autocomplete="off"></label>
+      <label class="field"><span>Al correlativo</span><input data-corr="h" inputmode="numeric" maxlength="4" placeholder="0417" autocomplete="off"></label>
+      <label class="field"><span>Estado de los bienes</span><select data-corr="c"><option value="b">Bueno</option><option value="r">Regular</option></select></label>
+      <label class="field"><span>Nota (opcional)</span><input data-corr="n" maxlength="200" placeholder="Ej.: faltaron por contar"></label>
+    </div>
+    <div class="hint" id="corrInfo" style="margin-top:8px"></div>
+    <div id="corrSt" style="margin:8px 0;min-height:22px"></div>
+    <div class="acts"><button class="btn" data-close type="button">Cancelar</button><button class="btn" type="button" data-act="corrSug" title="Rellena Del correlativo con el siguiente libre de la familia">Usar el siguiente libre</button><button class="btn pri" id="corrBtn" type="button" data-act="corrOk" disabled>Agregar y fijar códigos</button></div>`;
+}
+Object.assign(ACT, {
+  corrModal: () => {
+    modal(corrHtml());
+    $$('#modal [data-corr]').forEach(el => { el.addEventListener('input', corrCalc); el.addEventListener('change', corrCalc); });
+    corrCalc();
+  },
+  corrSug: () => {
+    const v = corrLee(), blk = corrBlk(v.f); if (!blk) { toast('Primero elija la familia.', true); return; }
+    const d = $('#modal [data-corr="d"]'); d.value = String(corrMax(blk) + 1).padStart(4, '0'); d.focus(); corrCalc();
+  },
+  corrOk: async () => {
+    const r = corrCalc(); if (!r || CORR.busy) return;
+    CORR.busy = true; const b = $('#corrBtn'); if (b) { b.disabled = true; b.textContent = 'Guardando…'; }
+    try {
+      const o = await api('api_g_corregir', { ubic: r.v.u, blk: r.blk, bien: corrNom(r.blk), n: r.n, cal: r.v.cal, codes: r.codes, nota: r.v.nota });
+      D.fij = o.fij; await fastRefresh().catch(() => {}); recompute(); render();
+      CORR.ult = { u: r.v.u, blk: r.blk, nom: corrNom(r.blk), codes: r.codes };
+      modal(`<h2>✓ Corrección guardada</h2><p>Se agregaron <b>${fmtN(r.n)}</b> bien(es) a <b>${esc(r.v.u)}</b> con los códigos <span class="mono">${esc(r.codes[0])}</span> → <span class="mono">${esc(r.codes[r.n - 1])}</span>, ya fijados.</p>
+        <p class="hint">Créelos en SIGES con esos códigos. Aparecen como NUEVO en <b>Cargo masivo SIGES</b>; ahí (o con el botón de importar códigos ya cargados) los marca como cargados. Luego republique el aula en Rotulado.</p>
+        <div class="acts"><button class="btn" type="button" data-act="corrCopiar">Copiar códigos</button><button class="btn" type="button" data-act="corrCsv">Descargar CSV</button><button class="btn pri" data-close type="button">Listo</button></div>`);
+    } catch (e) { toast(errMsg(e), true); const b2 = $('#corrBtn'); if (b2) { b2.disabled = false; corrCalc(); } }
+    finally { CORR.busy = false; }
+  },
+  corrCopiar: async () => { try { await navigator.clipboard.writeText(CORR.ult.codes.join('\n')); toast('Códigos copiados'); } catch (e) { toast('No se pudo copiar. Use Descargar CSV.', true); } },
+  corrCsv: () => {
+    const q = s => '"' + String(s).replace(/"/g, '""') + '"', u = CORR.ult;
+    const rows = [['Código', 'Descripción', 'Ubicación']].concat(u.codes.map(c => [c, u.nom, u.u]));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' })); a.download = 'correccion_' + u.blk + '_' + u.codes[0].slice(-4) + '-' + u.codes[u.codes.length - 1].slice(-4) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  },
+});

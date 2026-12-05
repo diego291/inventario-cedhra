@@ -1043,6 +1043,48 @@ function api_g_fijar(tok, list) {
     return { ok: true, fij: gFij_() };
   });
 }
+/** Correcciones de conteo: agrega N bienes que faltaron en una ubicación y les fija los códigos que el encargado eligió (rango de correlativos).
+ *  Crea un registro nuevo (no toca el original) y deja un código fijado por cada bien. Los códigos deben ser nuevos: ni en el inventario anterior, ni ya fijados, ni agregados. */
+function api_g_corregir(tok, o) {
+  var u = auth_(tok, 'Supervisor');
+  o = o || {};
+  var ubic = String(o.ubic || '').trim(), blk = String(o.blk || '').trim(), n = Math.floor(Number(o.n) || 0), cal = o.cal === 'r' ? 'r' : 'b';
+  var codes = (Array.isArray(o.codes) ? o.codes : []).map(function (c) { return String(c || '').trim().toUpperCase(); });
+  if (!ubic) throw valErr_('Elija la ubicación.');
+  if (!/^\d{4}$/.test(blk)) throw valErr_('Elija la familia (bloque de 4 dígitos).');
+  if (n < 1 || n > 500) throw valErr_('La cantidad debe estar entre 1 y 500.');
+  if (codes.length !== n) throw valErr_('El rango de correlativos debe tener exactamente ' + n + ' códigos (tiene ' + codes.length + ').');
+  var vistos = {};
+  codes.forEach(function (c) {
+    if (!/^\d{5}-\d{4}-\d{4}$/.test(c)) throw valErr_('Código no válido: ' + c);
+    if (c.split('-')[1] !== blk) throw valErr_('El código ' + c + ' no es de la familia ' + blk + '.');
+    if (vistos[c]) throw valErr_('Código repetido: ' + c);
+    vistos[c] = 1;
+  });
+  return withLock_(function () {
+    checkLoc_(u, ubic);
+    var usados = {};
+    gRows_(GS.INV).forEach(function (r) { var c = str_(r[0]).trim().toUpperCase(); if (c) usados[c] = 'el inventario anterior'; });
+    gRows_(GS.EXT).forEach(function (r) { var c = str_(r[0]).trim().toUpperCase(); if (c) usados[c] = 'los códigos agregados'; });
+    var fj = gRows_(GS.FIJ); fj.forEach(function (r) { var c = str_(r[1]).trim().toUpperCase(); if (c) usados[c] = 'un bien ya fijado'; });
+    codes.forEach(function (c) { if (usados[c]) throw valErr_('El código ' + c + ' ya está en ' + usados[c] + '. Elija otro rango.'); });
+    var sh = regSheet_(), id = 'C' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
+    var bien = String(o.bien || '').trim();
+    var reg = { id: id, fecha: Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'), ubic: ubic, blk: blk, bien: bien.indexOf(blk) === 0 ? bien : (blk + (bien ? ' - ' + bien : '')),
+      etq: '', val: '', b: cal === 'b' ? n : 0, r: cal === 'r' ? n : 0, m: 0, marca: '', modelo: '', serie: '',
+      obs: ('Corrección de conteo: se agregan ' + n + ' bien(es) que faltaron. Códigos ' + codes[0] + ' a ' + codes[n - 1] + '. ' + String(o.nota || '').trim()).slice(0, 1000),
+      revisar: false, motivo: '', fotos: [], inst: '', cont: u.nombre + ' (corrección)', uid: u.id, creado: Date.now(), editadoPor: '', del: '' };
+    validate_(reg, sh);
+    writeReg_(sh, sh.getLastRow() + 1, regIn_(reg));
+    var shF = gSheet_(GS.FIJ), now = new Date();
+    codes.forEach(function (c, i) { fj.push(['REG:' + id + ':' + (i + 1), c, blk, ubic, u.nombre, now]); });
+    shF.getRange(1, 1, shF.getMaxRows(), 2).setNumberFormat('@');
+    gWrite_(GS.FIJ, fj);
+    log_(u, 'Corrección de conteo', id, ubic + ' · ' + blk + ' · +' + n + ' bienes · ' + codes[0] + ' → ' + codes[n - 1], u.dev);
+    bump_();
+    return { ok: true, id: id, codes: codes, fij: gFij_() };
+  });
+}
 /** Libera códigos fijados. keys = ['REG:id:n', ...] o 'todo'. */
 function api_g_fijarQuitar(tok, keys) {
   var u = auth_(tok, 'Supervisor');

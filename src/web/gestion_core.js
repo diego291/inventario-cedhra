@@ -247,6 +247,7 @@ function cGrupos() {
   cGrupos.R = R; return cGrupos.v;
 }
 MODS.conteo = {
+  extra() { return ME && ME.lvl >= 2 ? '<button class="btn sm" type="button" data-act="corrModal" title="Agregar bienes que faltaron y elegir sus códigos">🛠 Correcciones</button>' : ''; },
   base() { const s = UI.conteo; return R.logical.filter(r => !s.u || norm(r.C) === norm(s.u)); },
   list() {
     const s = UI.conteo, q = norm(s.q), K = cKinds();
