@@ -1043,6 +1043,18 @@ function api_g_fijar(tok, list) {
     return { ok: true, fij: gFij_() };
   });
 }
+/** Último correlativo conocido de una familia (inventario anterior, códigos agregados y bienes ya fijados). Solo lectura. */
+function api_g_corrMax(tok, blk) {
+  auth_(tok, 'Supervisor');
+  blk = String(blk || '').trim();
+  if (!/^\d{4}$/.test(blk)) throw valErr_('Familia no válida.');
+  var mx = 0, n = 0;
+  function ver(c) { c = str_(c).trim(); var m = /^\d{5}-(\d{4})-(\d{4})$/.exec(c); if (m && m[1] === blk) { n++; var k = parseInt(m[2], 10); if (k > mx) mx = k; } }
+  gRows_(GS.INV).forEach(function (r) { ver(r[0]); });
+  gRows_(GS.EXT).forEach(function (r) { ver(r[0]); });
+  gRows_(GS.FIJ).forEach(function (r) { ver(r[1]); });
+  return { blk: blk, max: mx, n: n };
+}
 /** Correcciones de conteo: agrega N bienes que faltaron en una ubicación y les fija los códigos que el encargado eligió (rango de correlativos).
  *  Crea un registro nuevo (no toca el original) y deja un código fijado por cada bien. Los códigos deben ser nuevos: ni en el inventario anterior, ni ya fijados, ni agregados. */
 function api_g_corregir(tok, o) {
