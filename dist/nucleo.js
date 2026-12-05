@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.48.0';
+var NUCLEO_VERSION = '9.49.0';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -2908,16 +2908,22 @@ function chatFilas_() {
     return { id: str_(r[0]), t: Number(r[1]) || 0, pid: str_(r[2]), p: str_(r[3]), rol: str_(r[4]), x: str_(r[5]), f: str_(r[6]) ? str_(r[6]).split(',') : [], b: str_(r[7]) === 'borrado' };
   });
 }
+function chatV_() { return CacheService.getScriptCache().get('chat:v') || ''; }
+function chatBump_() { CacheService.getScriptCache().put('chat:v', String(Date.now()) + Math.floor(Math.random() * 1000), 21600); }
+/** Consulta barata para casi-tiempo-real: solo dice si hubo mensajes nuevos o borrados desde la versión v que tiene la pantalla. */
+function api_chat_ping(tok, v) { auth_(tok); var cur = chatV_(); return { v: cur, cambio: !cur || cur !== String(v || '') }; }
 function chatOut_(m) { return { id: m.id, t: m.t, pid: m.pid, p: m.p, rol: m.rol, x: m.x, f: m.f }; }
 /** desde = fecha (ms) del último mensaje que ya tiene la pantalla (0 = carga inicial, últimos 60); antes = fecha para traer más antiguos (40). */
 function api_chat_list(tok, desde, antes) {
-  var u = auth_(tok), todo = chatFilas_(), vivos = todo.filter(function (m) { return !m.b; });
+  var u = auth_(tok), cache = CacheService.getScriptCache(), v = chatV_();
+  if (!v) { chatBump_(); v = chatV_(); }   // se lee la versión ANTES que las filas: si entra un mensaje en medio, el próximo ping lo detecta
+  var todo = chatFilas_(), vivos = todo.filter(function (m) { return !m.b; });
   var out, mas = false;
   desde = Number(desde) || 0; antes = Number(antes) || 0;
   if (antes) { var ant = vivos.filter(function (m) { return m.t < antes; }); mas = ant.length > 40; out = ant.slice(-40); }
   else if (desde) out = vivos.filter(function (m) { return m.t > desde; });
   else { mas = vivos.length > 60; out = vivos.slice(-60); }
-  return { now: Date.now(), yo: u.id, lvl: u.lvl, msgs: out.map(chatOut_), del: todo.filter(function (m) { return m.b; }).map(function (m) { return m.id; }), mas: mas };
+  return { now: Date.now(), v: v, yo: u.id, lvl: u.lvl, msgs: out.map(chatOut_), del: todo.filter(function (m) { return m.b; }).map(function (m) { return m.id; }), mas: mas };
 }
 /** Sube una foto del chat a la carpeta de fotos y devuelve su id (se manda después con api_chat_send). */
 function api_chat_foto(tok, b64, name) {
@@ -2948,6 +2954,7 @@ function api_chat_send(tok, rid, texto, fotos) {
     var m = { id: rid, t: Date.now(), pid: u.id, p: u.nombre, rol: u.rol || '', x: texto, f: fotos, b: false };
     var sh = gSheet_(GS.CHT);
     sh.getRange(sh.getLastRow() + 1, 1, 1, 8).setValues([[m.id, m.t, m.pid, m.p, m.rol, m.x, m.f.join(','), '']]);
+    chatBump_();
     return { msg: chatOut_(m), now: Date.now() };
   });
 }
@@ -2959,7 +2966,7 @@ function api_chat_del(tok, id) {
     var n = Math.min(last - 1, CHAT_VENTANA), r0 = last - n + 1, v = sh.getRange(r0, 1, n, 8).getValues();
     for (var i = v.length - 1; i >= 0; i--) if (str_(v[i][0]) === id) {
       if (str_(v[i][2]) !== u.id && u.lvl < 2) throw valErr_('Solo puede borrar sus propios mensajes.');
-      sh.getRange(r0 + i, 8, 1, 1).setValues([['borrado']]);
+      sh.getRange(r0 + i, 8, 1, 1).setValues([['borrado']]); chatBump_();
       return { ok: true };
     }
     throw valErr_('Ese mensaje ya no está.');

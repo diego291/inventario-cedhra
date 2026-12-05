@@ -1,12 +1,13 @@
 /* ---------- Chat del equipo (mismo canal que en Captura) ---------- */
-const GCH = { msgs: [], del: new Set(), last: 0, mas: false, loaded: false, files: [], sending: false, busy: false, env: null, tk: 0 };
+const GCH = { msgs: [], del: new Set(), last: 0, mas: false, loaded: false, files: [], sending: false, busy: false, env: null, v: '', act: Date.now() };
 const gchSeenKey = () => 'chatSeen:' + (ME ? ME.id : '');
 const gchDia = t => { const d = new Date(t), h = new Date(), a = new Date(h.getFullYear(), h.getMonth(), h.getDate() - 1), f = x => x.toDateString(); return f(d) === f(h) ? 'Hoy' : f(d) === f(a) ? 'Ayer' : d.toLocaleDateString('es-SV', { weekday: 'long', day: 'numeric', month: 'long' }); };
 const gchHora = t => new Date(t).toLocaleTimeString('es-SV', { hour: '2-digit', minute: '2-digit' });
 const gchTxt = x => esc(x).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+function gchNoLeidos() { if (MOD === 'chat') return 0; const seen = LS.get(gchSeenKey(), 0); return GCH.msgs.filter(m => m.t > seen && ME && m.pid !== ME.id && !GCH.del.has(m.id)).length; }
 function gchBadge() {
-  const seen = LS.get(gchSeenKey(), 0), n = GCH.msgs.filter(m => m.t > seen && ME && m.pid !== ME.id && !GCH.del.has(m.id)).length, b = $('#nChat');
-  if (b) { b.hidden = !n || MOD === 'chat'; b.textContent = n > 99 ? '99+' : n; }
+  const n = gchNoLeidos(), t = n > 99 ? '99+' : n;
+  [$('#nChat'), $('#gchHB')].forEach(b => { if (b) { b.hidden = !n; b.textContent = t; } });
 }
 function gchVisto() { if (GCH.last) LS.set(gchSeenKey(), GCH.last); gchBadge(); }
 function gchDibujar(abajo) {
@@ -26,13 +27,14 @@ function gchDibujar(abajo) {
 async function gchCargar() {
   if (GCH.busy || !ME) return; GCH.busy = true;
   try {
-    const ini = !GCH.loaded, r = await api('api_chat_list', ini ? 0 : GCH.last, 0);
+    const ini = !GCH.loaded, r = await api('api_chat_list', ini ? 0 : GCH.last, 0); GCH.v = r.v || '';
     r.del.forEach(id => GCH.del.add(id));
     const ya = new Set(GCH.msgs.map(m => m.id)), nuevos = r.msgs.filter(m => !ya.has(m.id));
     if (ini) { GCH.msgs = r.msgs; GCH.mas = r.mas; GCH.loaded = true; if (!LS.get(gchSeenKey(), 0) && r.msgs.length) LS.set(gchSeenKey(), r.msgs[r.msgs.length - 1].t); }
     else GCH.msgs = GCH.msgs.concat(nuevos);
     if (GCH.msgs.length) GCH.last = Math.max(GCH.last, GCH.msgs[GCH.msgs.length - 1].t);
     const ajenos = nuevos.filter(m => ME && m.pid !== ME.id && !GCH.del.has(m.id));
+    if (ajenos.length) GCH.act = Date.now();
     if (!ini && ajenos.length && MOD !== 'chat') { const m = ajenos[ajenos.length - 1]; toast('💬 ' + (m.p || '').split(' ')[0] + ': ' + (m.x ? m.x.slice(0, 60) : '📷 foto')); }
     if (MOD === 'chat') { gchDibujar(ini || !!ajenos.length); gchVisto(); } else gchBadge();
   } catch (e) { if (!GCH.loaded && MOD === 'chat' && $('#gchL')) $('#gchL').innerHTML = `<div class="hint" style="margin:20px">${esc(errMsg(e))}</div>`; }
@@ -47,6 +49,7 @@ async function gchEnviar() {
   const tx = $('#gchT'), texto = tx.value.trim(), fotos = GCH.files.slice();
   if (!texto && !fotos.length) return;
   GCH.sending = true; $('#gchS').disabled = true;
+  GCH.act = Date.now();
   const rid = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   GCH.env = { id: rid, t: Date.now(), pid: ME.id, p: ME.nombre, rol: ME.rol, x: texto, f: [] };
   tx.value = ''; GCH.files = []; gchPrev(); gchDibujar(true);
@@ -74,8 +77,8 @@ MODS.chat = {
       <div class="gch-f"><label class="btn" style="cursor:pointer" title="Adjuntar fotos">📷<input type="file" accept="image/*" multiple hidden data-ch="gchFile"></label><textarea id="gchT" rows="1" maxlength="1000" placeholder="Escriba un mensaje para el equipo… (Enter envía, Mayús+Enter salto de línea)"></textarea><button class="btn pri" id="gchS" type="button" data-act="gchEnviar">Enviar</button></div></div>`;
   },
   after() {
-    gchDibujar(true); gchVisto(); gchPrev(); gchCargar().then(() => { const b = $('#gchL'); if (b) b.scrollTop = b.scrollHeight; });
-    const t = $('#gchT'); if (t) { t.addEventListener('input', () => { t.style.height = 'auto'; t.style.height = Math.min(130, t.scrollHeight) + 'px'; }); t.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); gchEnviar(); } }); t.focus(); }
+    GCH.act = Date.now(); gchDibujar(true); gchVisto(); gchPrev(); gchCargar().then(() => { const b = $('#gchL'); if (b) b.scrollTop = b.scrollHeight; });
+    const t = $('#gchT'); if (t) { t.addEventListener('input', () => { GCH.act = Date.now(); t.style.height = 'auto'; t.style.height = Math.min(130, t.scrollHeight) + 'px'; }); t.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); gchEnviar(); } }); t.focus(); }
   },
 };
 Object.assign(ACT, {
@@ -93,9 +96,16 @@ INP.gchFile = async el => {
   for (const f of fs) { if (GCH.files.length >= 6) { toast('Máximo 6 fotos por mensaje.', true); break; } try { const data = await gchJpeg(f); GCH.files.push({ data, url: data }); } catch (e) { toast(errMsg(e), true); } }
   gchPrev();
 };
-/* revisa mensajes nuevos: cada 12 s dentro del chat y cada 48 s fuera (para la insignia del menú) */
-setInterval(() => {
-  if (!D || !ME || document.visibilityState !== 'visible' || ($('#app') && $('#app').hidden)) return;
-  if (MOD !== 'chat' && (++GCH.tk % 4)) return;
-  gchCargar();
-}, 12000);
+/* Casi tiempo real: una consulta mínima (solo pregunta si hubo cambios) cada 2,5 s mientras se conversa; más espaciada si no hay movimiento */
+function gchEspera() {
+  if (!D || !ME || document.visibilityState !== 'visible') return 15000;
+  if (MOD !== 'chat') return 40000;
+  const q = Date.now() - GCH.act; return q < 120000 ? 2500 : q < 600000 ? 6000 : 15000;
+}
+async function gchRefrescar() {
+  if (!D || !ME || GCH.busy || GCH.sending || ($('#app') && $('#app').hidden)) return;
+  if (!GCH.loaded) return gchCargar();
+  try { const p = await api('api_chat_ping', GCH.v); if (p.cambio) await gchCargar(); else GCH.v = p.v; } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') gchRefrescar(); });
+(async function gchBucle() { try { await gchRefrescar(); } catch (e) {} setTimeout(gchBucle, gchEspera()); })();

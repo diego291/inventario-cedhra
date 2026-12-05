@@ -1136,7 +1136,7 @@ function ping(){
 }
 
 /* ---------- Chat de trabajo: un canal para todo el equipo, con mensajes y fotos ---------- */
-const CH={msgs:[],del:new Set(),last:0,mas:false,loaded:false,files:[],sending:false,tk:0,busy:false,env:null};
+const CH={msgs:[],del:new Set(),last:0,mas:false,loaded:false,files:[],sending:false,busy:false,env:null,v:'',act:Date.now(),prev:'cap'};
 const chSeenKey=()=>'chatSeen:'+(ME?ME.id:'');
 const chAbierto=()=>!$('#tab-chat').hidden;
 const chDia=t=>{ const d=new Date(t), h=new Date(), a=new Date(h.getFullYear(),h.getMonth(),h.getDate()-1); const f=x=>x.toDateString(); return f(d)===f(h)?'Hoy':f(d)===f(a)?'Ayer':d.toLocaleDateString('es-SV',{weekday:'long',day:'numeric',month:'long'}); };
@@ -1164,19 +1164,20 @@ function chRender(abajo){
 async function chLoad(){
   if(CH.busy||!ME) return; CH.busy=true;
   try{
-    const ini=!CH.loaded, r=await run('api_chat_list',ini?0:CH.last,0);
+    const ini=!CH.loaded, r=await run('api_chat_list',ini?0:CH.last,0); CH.v=r.v||'';
     r.del.forEach(id=>CH.del.add(id));
     const ya=new Set(CH.msgs.map(m=>m.id)), nuevos=r.msgs.filter(m=>!ya.has(m.id));
     if(ini){ CH.msgs=r.msgs; CH.mas=r.mas; CH.loaded=true; if(!LS.get(chSeenKey(),0)&&r.msgs.length) LS.set(chSeenKey(),r.msgs[r.msgs.length-1].t); }
     else CH.msgs=CH.msgs.concat(nuevos);
     if(CH.msgs.length) CH.last=Math.max(CH.last,CH.msgs[CH.msgs.length-1].t);
     const ajenos=nuevos.filter(m=>ME&&m.pid!==ME.id&&!CH.del.has(m.id));
+    if(ajenos.length) CH.act=Date.now();
     if(!ini&&ajenos.length&&!chAbierto()){ ping(); const m=ajenos[ajenos.length-1]; toast('💬 '+(m.p||'').split(' ')[0]+': '+(m.x?m.x.slice(0,60):'📷 foto')); }
     if(chAbierto()){ chRender(ini||!!ajenos.length); chVisto(); } else chBadge();
   }catch(e){ if(!CH.loaded&&chAbierto()) $('#chList').innerHTML=`<div class="empty">${esc(errMsg(e))}</div>`; }
   finally{ CH.busy=false; }
 }
-function chOpen(){ chRender(true); chVisto(); chLoad().then(()=>{ const b=$('#chList'); if(b) b.scrollTop=b.scrollHeight; }); }
+function chOpen(){ CH.act=Date.now(); chRender(true); chVisto(); chLoad().then(()=>{ const b=$('#chList'); if(b) b.scrollTop=b.scrollHeight; }); }
 function chPrev(){
   const p=$('#chPrev'); p.hidden=!CH.files.length;
   p.innerHTML=CH.files.map((f,i)=>`<div><img src="${esc(f.url)}" alt="foto"><button type="button" data-ch="quitar" data-i="${i}" aria-label="Quitar">✕</button></div>`).join('');
@@ -1185,7 +1186,7 @@ async function chEnviar(){
   if(CH.sending) return;
   const tx=$('#chTx'), texto=tx.value.trim(), fotos=CH.files.slice();
   if(!texto&&!fotos.length) return;
-  CH.sending=true; $('#chSend').disabled=true;
+  CH.sending=true; CH.act=Date.now(); $('#chSend').disabled=true;
   const rid='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
   CH.env={id:rid,t:Date.now(),pid:ME.id,p:ME.nombre,rol:ME.rol,x:texto,f:[]};
   tx.value=''; tx.style.height=''; CH.files=[]; chPrev(); chRender(true);
@@ -1200,7 +1201,7 @@ async function chEnviar(){
 function chWire(){
   const tx=$('#chTx');
   $('#chForm').addEventListener('submit',e=>{ e.preventDefault(); chEnviar(); });
-  tx.addEventListener('input',()=>{ tx.style.height='auto'; tx.style.height=Math.min(120,tx.scrollHeight)+'px'; });
+  tx.addEventListener('input',()=>{ CH.act=Date.now(); tx.style.height='auto'; tx.style.height=Math.min(120,tx.scrollHeight)+'px'; });
   tx.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){ e.preventDefault(); chEnviar(); } });
   $('#chFile').addEventListener('change',async e=>{
     const fs=[...e.target.files]; e.target.value='';
@@ -1218,9 +1219,24 @@ function chWire(){
       try{ await run('api_chat_del',b.dataset.id); CH.del.add(b.dataset.id); chRender(false); chBadge(); }catch(er){ toast(errMsg(er)); }
     }
   });
-  setInterval(()=>{ if(!ME||document.visibilityState!=='visible') return; if(!chAbierto()&&(++CH.tk%4)) return; chLoad(); },12000);
-  setTimeout(()=>{ if(ME) chLoad(); },3000);
+  $('#btnChat').onclick=()=>{ if(chAbierto()) chVolver(); else{ CH.prev=LS.get('tab','cap')||'cap'; showTab('chat'); } };
+  $('#chBack').onclick=chVolver;
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') chRefrescar(); });
+  setTimeout(chBucle,3000);
 }
+function chVolver(){ const p=(CH.prev&&CH.prev!=='chat')?CH.prev:'cap'; showTab(ME&&ME.rol==='Rotulador'&&(p==='cap'||p==='avance')?'rot':p); }
+/* Casi tiempo real: una consulta mínima (solo pregunta si hay cambios) cada 2,5 s mientras se conversa, y más espaciada si no hay movimiento */
+function chEspera(){
+  if(!ME||document.visibilityState!=='visible') return 15000;
+  if(!chAbierto()) return 40000;
+  const q=Date.now()-CH.act; return q<120000?2500:q<600000?6000:15000;
+}
+async function chRefrescar(){
+  if(!ME||CH.busy||CH.sending) return;
+  if(!CH.loaded) return chLoad();
+  try{ const p=await run('api_chat_ping',CH.v); if(p.cambio) await chLoad(); else CH.v=p.v; }catch(e){}
+}
+async function chBucle(){ try{ await chRefrescar(); }catch(e){} const est=$('#chEst'); if(est) est.textContent=chAbierto()&&CH.loaded?'● en vivo':''; setTimeout(chBucle,chEspera()); }
 
 /* ---------- pestañas y eventos ---------- */
 /* ---------- buscador de SIGES anterior: pestaña + hoja flotante ---------- */
@@ -1618,7 +1634,7 @@ function setMe(me){
   $('#tabCap').hidden = rotor; $('#tabAvance').hidden = rotor;
   if(rotor && (!$('#tab-cap').hidden || !$('#tab-avance').hidden)) showTab('rot');
   $('#tabEquipo').hidden = (me.lvl||1)<3;
-  $('#btnBell').hidden = (me.lvl||1)<2;
+  $('#btnBell').hidden = (me.lvl||1)<2; $('#btnChat').hidden=false;
   if(CH.uid!==me.id){ CH.uid=me.id; CH.msgs=[]; CH.del=new Set(); CH.last=0; CH.mas=false; CH.loaded=false; CH.env=null; setTimeout(chLoad,800); }   // chat: al cambiar de persona se vuelve a cargar
   $('#cardExport').hidden = (me.lvl||1)<2;
   $('#cardGestion').hidden = (me.lvl||1)<2;
@@ -1639,7 +1655,7 @@ function showLogin(msg){
 function onAuthFail(msg){
   TOKEN=''; LS.set('tok',''); ME=null; ADM=null; ROWS.clear(); STATE={};
   if(pollT){ clearInterval(pollT); pollT=null; }
-  $('#btnUser').hidden=true; $('#btnBell').hidden=true; $('#revAlert').hidden=true;
+  $('#btnUser').hidden=true; $('#btnBell').hidden=true; $('#btnChat').hidden=true; $('#revAlert').hidden=true;
   showLogin(msg);
 }
 async function doLogin(ev){
