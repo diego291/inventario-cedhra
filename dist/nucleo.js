@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.47.0';
+var NUCLEO_VERSION = '9.48.0';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -1476,8 +1476,9 @@ if (typeof module !== 'undefined') module.exports = Motor;
  *   G_ETIQUETADO  → códigos ya etiquetados por ubicación (para avisar si algo cambia)
  */
 var GS = { CFG: 'G_CONFIG', REG: 'G_REGLAS', CAT: 'G_CATALOGO', RUB: 'G_RUBROS', EQ: 'G_EQUIVALENCIAS', INV: 'G_INVENTARIO', RESP: 'RESPONSABLES', ACT: 'ACTAS', TXT: 'G_TEXTOS', ETQ: 'G_ETIQUETADO',
-  PER: 'PERSONAS', TRA: 'TRASLADOS', NOT: 'G_NOTAS', PLA: 'G_PLANTILLAS', JUS: 'G_JUSTIFICACIONES', EXT: 'G_CODIGOS_AGREGADOS', CAR: 'G_CARGO_SIGES', DEC: 'G_DECISIONES', FIJ: 'G_CODIGOS_FIJOS', ROP: 'G_ROTULADO_PLAN', ROA: 'G_ROTULADO_AVANCE' };
+  PER: 'PERSONAS', TRA: 'TRASLADOS', NOT: 'G_NOTAS', PLA: 'G_PLANTILLAS', JUS: 'G_JUSTIFICACIONES', EXT: 'G_CODIGOS_AGREGADOS', CAR: 'G_CARGO_SIGES', DEC: 'G_DECISIONES', FIJ: 'G_CODIGOS_FIJOS', ROP: 'G_ROTULADO_PLAN', ROA: 'G_ROTULADO_AVANCE', CHT: 'G_CHAT' };
 var G_HEAD = {
+  G_CHAT: ['ID', 'Fecha ms', 'Persona ID', 'Persona', 'Rol', 'Texto', 'Fotos', 'Estado'],
   G_CONFIG: ['Clave', 'Valor', 'Qué es'],
   G_REGLAS: ['Tipo', 'Valor 1', 'Valor 2', 'Nota'],
   G_CATALOGO: ['Bloque', 'Descripción manual', 'Descripción institucional', 'Usar (Sí/No)', 'Origen', 'Descripción en inventario'],
@@ -1546,6 +1547,7 @@ function gSheet_(name) {
     if (name === GS.TXT) sh.getRange(2, 1, G_TEXTOS_DEF.length, 3).setValues(G_TEXTOS_DEF);
     if (name === GS.INV) sh.getRange('A:H').setNumberFormat('@');
     if (name === GS.ROA) sh.getRange('A:E').setNumberFormat('@');
+    if (name === GS.CHT) sh.getRange('A:G').setNumberFormat('@');
     if (name === GS.ROP) sh.getRange('A:A').setNumberFormat('@');
     if ([GS.CAT, GS.RUB, GS.REG, GS.RESP, GS.EQ, GS.PER, GS.PLA, GS.EXT, GS.CAR].indexOf(name) >= 0) sh.getRange(1, 1, sh.getMaxRows(), head.length).setNumberFormat('@');
   } else if (name === GS.RESP || name === GS.ACT) {   // hojas creadas por la versión 5: agrega la columna nueva
@@ -2893,6 +2895,74 @@ function api_rot_nota(tok, ubic, gk, tipo, cant, texto) {
     var now = Date.now(), n = Math.max(0, Math.min(999, Number(cant) || 0)), tx = String(texto || '').slice(0, 200);
     rotUpsert_([[ubic, 'GRP:' + String(gk).slice(0, 60) + ':' + now.toString(36) + Math.floor(Math.random() * 1296).toString(36), tipo, u.id, u.nombre, now, n + '|' + tx]]);
     return { ok: true };
+  });
+}
+
+/* ================= Chat de trabajo (un solo canal para todos los que entran con código) ================= */
+var CHAT_VENTANA = 300;   // filas recientes que se leen (el chat solo muestra lo reciente; lo viejo queda en la hoja)
+function chatFilas_() {
+  var sh = gSheet_(GS.CHT), last = sh.getLastRow();
+  if (last < 2) return [];
+  var n = Math.min(last - 1, CHAT_VENTANA);
+  return sh.getRange(last - n + 1, 1, n, 8).getValues().map(function (r) {
+    return { id: str_(r[0]), t: Number(r[1]) || 0, pid: str_(r[2]), p: str_(r[3]), rol: str_(r[4]), x: str_(r[5]), f: str_(r[6]) ? str_(r[6]).split(',') : [], b: str_(r[7]) === 'borrado' };
+  });
+}
+function chatOut_(m) { return { id: m.id, t: m.t, pid: m.pid, p: m.p, rol: m.rol, x: m.x, f: m.f }; }
+/** desde = fecha (ms) del último mensaje que ya tiene la pantalla (0 = carga inicial, últimos 60); antes = fecha para traer más antiguos (40). */
+function api_chat_list(tok, desde, antes) {
+  var u = auth_(tok), todo = chatFilas_(), vivos = todo.filter(function (m) { return !m.b; });
+  var out, mas = false;
+  desde = Number(desde) || 0; antes = Number(antes) || 0;
+  if (antes) { var ant = vivos.filter(function (m) { return m.t < antes; }); mas = ant.length > 40; out = ant.slice(-40); }
+  else if (desde) out = vivos.filter(function (m) { return m.t > desde; });
+  else { mas = vivos.length > 60; out = vivos.slice(-60); }
+  return { now: Date.now(), yo: u.id, lvl: u.lvl, msgs: out.map(chatOut_), del: todo.filter(function (m) { return m.b; }).map(function (m) { return m.id; }), mas: mas };
+}
+/** Sube una foto del chat a la carpeta de fotos y devuelve su id (se manda después con api_chat_send). */
+function api_chat_foto(tok, b64, name) {
+  var u = auth_(tok);
+  b64 = String(b64 || '').replace(/^data:image\/\w+;base64,/, '');
+  if (!b64) throw valErr_('Falta la foto.');
+  if (b64.length > 14000000) throw valErr_('La foto es demasiado grande.');
+  if (bumpCount_('chatf:' + u.id, 60) > 12) throw valErr_('Demasiadas fotos seguidas. Espere un momento.');
+  return withLock_(function () {
+    var folder = fotosFolder_(), n = 'chat-' + Utilities.formatDate(new Date(), tz_(), 'yyyyMMdd-HHmmss') + '-' + String(u.id).replace(/[^A-Za-z0-9]/g, '').slice(0, 8) + '.jpg';
+    while (folder.getFilesByName(n).hasNext()) n = n.replace(/(\.jpg)$/i, '-b$1');
+    var file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(b64), 'image/jpeg', n));
+    return { id: file.getId() };
+  });
+}
+/** Envía un mensaje. rid = identificador creado por la pantalla: si se reintenta, no se duplica. */
+function api_chat_send(tok, rid, texto, fotos) {
+  var u = auth_(tok);
+  rid = String(rid || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+  if (rid.length < 8) throw valErr_('Mensaje no válido. Recargue la página.');
+  texto = String(texto || '').replace(/\s+$/g, '').slice(0, 1000);
+  fotos = (Array.isArray(fotos) ? fotos : []).map(function (x) { return String(x).replace(/[^A-Za-z0-9_-]/g, ''); }).filter(function (x) { return x.length >= 20; }).slice(0, 6);
+  if (!texto.trim() && !fotos.length) throw valErr_('Escriba un mensaje o agregue una foto.');
+  if (bumpCount_('chat:' + u.id, 60) > 25) throw valErr_('Está enviando demasiado rápido. Espere un momento.');
+  return withLock_(function () {
+    var ya = chatFilas_().filter(function (m) { return m.id === rid; })[0];
+    if (ya) return { msg: chatOut_(ya), now: Date.now() };
+    var m = { id: rid, t: Date.now(), pid: u.id, p: u.nombre, rol: u.rol || '', x: texto, f: fotos, b: false };
+    var sh = gSheet_(GS.CHT);
+    sh.getRange(sh.getLastRow() + 1, 1, 1, 8).setValues([[m.id, m.t, m.pid, m.p, m.rol, m.x, m.f.join(','), '']]);
+    return { msg: chatOut_(m), now: Date.now() };
+  });
+}
+/** Borra un mensaje: quien lo escribió o cualquier supervisor/administrador. */
+function api_chat_del(tok, id) {
+  var u = auth_(tok); id = String(id || '');
+  return withLock_(function () {
+    var sh = gSheet_(GS.CHT), last = sh.getLastRow(); if (last < 2) throw valErr_('Ese mensaje ya no está.');
+    var n = Math.min(last - 1, CHAT_VENTANA), r0 = last - n + 1, v = sh.getRange(r0, 1, n, 8).getValues();
+    for (var i = v.length - 1; i >= 0; i--) if (str_(v[i][0]) === id) {
+      if (str_(v[i][2]) !== u.id && u.lvl < 2) throw valErr_('Solo puede borrar sus propios mensajes.');
+      sh.getRange(r0 + i, 8, 1, 1).setValues([['borrado']]);
+      return { ok: true };
+    }
+    throw valErr_('Ese mensaje ya no está.');
   });
 }
 

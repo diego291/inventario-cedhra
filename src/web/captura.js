@@ -1058,6 +1058,7 @@ function wireRev(){
     locRev(u, a, ''); toast({cerrar:'Ubicación cerrada',reabrir:'Ubicación reabierta',cancelar:'Solicitud cancelada',atender:'Se avisó que va en camino'}[a]||'Listo');
   });
   $('#btnBell').onclick=openBell;
+  chWire();
   $('#revAlert').addEventListener('click',e=>{
     const b=e.target.closest('[data-ra]'); if(!b) return; const k=b.dataset.k, u=b.dataset.u, a=b.dataset.ra;
     markSeen([k]);
@@ -1132,6 +1133,93 @@ function ping(){
   try{ const C=window.__ac||(window.__ac=new (window.AudioContext||window.webkitAudioContext)()); if(C.state==='suspended') C.resume();
     [0,.28].forEach(d=>{ const o=C.createOscillator(), g=C.createGain(); o.type='sine'; o.frequency.value=d?1175:880; const t0=C.currentTime+d; g.gain.setValueAtTime(.0001,t0); g.gain.exponentialRampToValueAtTime(.35,t0+.02); g.gain.exponentialRampToValueAtTime(.0001,t0+.25); o.connect(g); g.connect(C.destination); o.start(t0); o.stop(t0+.27); }); }catch(e){}
   const b=$('#btnBell'); if(b&&!b.hidden){ b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); }
+}
+
+/* ---------- Chat de trabajo: un canal para todo el equipo, con mensajes y fotos ---------- */
+const CH={msgs:[],del:new Set(),last:0,mas:false,loaded:false,files:[],sending:false,tk:0,busy:false,env:null};
+const chSeenKey=()=>'chatSeen:'+(ME?ME.id:'');
+const chAbierto=()=>!$('#tab-chat').hidden;
+const chDia=t=>{ const d=new Date(t), h=new Date(), a=new Date(h.getFullYear(),h.getMonth(),h.getDate()-1); const f=x=>x.toDateString(); return f(d)===f(h)?'Hoy':f(d)===f(a)?'Ayer':d.toLocaleDateString('es-SV',{weekday:'long',day:'numeric',month:'long'}); };
+const chHora=t=>new Date(t).toLocaleTimeString('es-SV',{hour:'2-digit',minute:'2-digit'});
+const chTxt=x=>esc(x).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+function chBadge(){
+  const seen=LS.get(chSeenKey(),0), n=CH.msgs.filter(m=>m.t>seen&&ME&&m.pid!==ME.id&&!CH.del.has(m.id)).length, b=$('#chBadge');
+  b.hidden=!n||chAbierto(); b.textContent=n>99?'99+':n;
+}
+function chVisto(){ if(CH.last) LS.set(chSeenKey(),CH.last); chBadge(); }
+function chRender(abajo){
+  const box=$('#chList'); if(!box) return;
+  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<120;
+  let dia='', h=[];
+  if(CH.mas) h.push('<button type="button" class="btn sm ghost ch-more" data-ch="mas">Ver mensajes anteriores</button>');
+  const L=CH.msgs.filter(m=>!CH.del.has(m.id));
+  if(!L.length&&!CH.env) h.push(`<div class="empty">${CH.loaded?'Todavía no hay mensajes. Escriba el primero.':'Cargando…'}</div>`);
+  const una=(m,env)=>{ const me=ME&&m.pid===ME.id, puede=!env&&(me||(ME&&(ME.lvl||1)>=2));
+    return `<div class="ch-m${me?' me':''}${env?' env':''}" data-id="${esc(m.id)}">${me?'':`<span class="ch-n">${esc(m.p)} <i>· ${esc(m.rol||'')}</i></span>`}${m.x?chTxt(m.x):''}${(m.f||[]).map(id=>imgTag(id,'ch-img',600,'foto')).join('')}<small><span>${env?'⏳ enviando…':chHora(m.t)}</span>${puede?`<button type="button" data-ch="del" data-id="${esc(m.id)}" title="Borrar">🗑</button>`:''}</small></div>`; };
+  L.forEach(m=>{ const d=chDia(m.t); if(d!==dia){ dia=d; h.push(`<div class="ch-day">${esc(d)}</div>`); } h.push(una(m,false)); });
+  if(CH.env) h.push(una(CH.env,true));
+  box.innerHTML=h.join('');
+  if(abajo||nearBottom) box.scrollTop=box.scrollHeight;
+}
+async function chLoad(){
+  if(CH.busy||!ME) return; CH.busy=true;
+  try{
+    const ini=!CH.loaded, r=await run('api_chat_list',ini?0:CH.last,0);
+    r.del.forEach(id=>CH.del.add(id));
+    const ya=new Set(CH.msgs.map(m=>m.id)), nuevos=r.msgs.filter(m=>!ya.has(m.id));
+    if(ini){ CH.msgs=r.msgs; CH.mas=r.mas; CH.loaded=true; if(!LS.get(chSeenKey(),0)&&r.msgs.length) LS.set(chSeenKey(),r.msgs[r.msgs.length-1].t); }
+    else CH.msgs=CH.msgs.concat(nuevos);
+    if(CH.msgs.length) CH.last=Math.max(CH.last,CH.msgs[CH.msgs.length-1].t);
+    const ajenos=nuevos.filter(m=>ME&&m.pid!==ME.id&&!CH.del.has(m.id));
+    if(!ini&&ajenos.length&&!chAbierto()){ ping(); const m=ajenos[ajenos.length-1]; toast('💬 '+(m.p||'').split(' ')[0]+': '+(m.x?m.x.slice(0,60):'📷 foto')); }
+    if(chAbierto()){ chRender(ini||!!ajenos.length); chVisto(); } else chBadge();
+  }catch(e){ if(!CH.loaded&&chAbierto()) $('#chList').innerHTML=`<div class="empty">${esc(errMsg(e))}</div>`; }
+  finally{ CH.busy=false; }
+}
+function chOpen(){ chRender(true); chVisto(); chLoad().then(()=>{ const b=$('#chList'); if(b) b.scrollTop=b.scrollHeight; }); }
+function chPrev(){
+  const p=$('#chPrev'); p.hidden=!CH.files.length;
+  p.innerHTML=CH.files.map((f,i)=>`<div><img src="${esc(f.url)}" alt="foto"><button type="button" data-ch="quitar" data-i="${i}" aria-label="Quitar">✕</button></div>`).join('');
+}
+async function chEnviar(){
+  if(CH.sending) return;
+  const tx=$('#chTx'), texto=tx.value.trim(), fotos=CH.files.slice();
+  if(!texto&&!fotos.length) return;
+  CH.sending=true; $('#chSend').disabled=true;
+  const rid='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  CH.env={id:rid,t:Date.now(),pid:ME.id,p:ME.nombre,rol:ME.rol,x:texto,f:[]};
+  tx.value=''; tx.style.height=''; CH.files=[]; chPrev(); chRender(true);
+  try{
+    const ids=[]; for(const f of fotos){ const r=await run('api_chat_foto',f.data,'chat.jpg'); ids.push(r.id); }
+    const r=await run('api_chat_send',rid,texto,ids);
+    CH.env=null; if(!CH.msgs.some(m=>m.id===r.msg.id)) CH.msgs.push(r.msg); CH.last=Math.max(CH.last,r.msg.t); chRender(true); chVisto();
+  }catch(e){
+    CH.env=null; tx.value=texto; CH.files=fotos; chPrev(); chRender(true); toast('No se envió: '+errMsg(e));   // el texto y las fotos quedan en el cuadro para reintentar
+  }finally{ CH.sending=false; $('#chSend').disabled=false; }
+}
+function chWire(){
+  const tx=$('#chTx');
+  $('#chForm').addEventListener('submit',e=>{ e.preventDefault(); chEnviar(); });
+  tx.addEventListener('input',()=>{ tx.style.height='auto'; tx.style.height=Math.min(120,tx.scrollHeight)+'px'; });
+  tx.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){ e.preventDefault(); chEnviar(); } });
+  $('#chFile').addEventListener('change',async e=>{
+    const fs=[...e.target.files]; e.target.value='';
+    for(const f of fs){ if(CH.files.length>=6){ toast('Máximo 6 fotos por mensaje.'); break; }
+      try{ const data=await toJpegDataUrl(f); CH.files.push({data,url:data}); }catch(err){ toast('No se pudo preparar la foto: '+errMsg(err)); } }
+    chPrev();
+  });
+  $('#tab-chat').addEventListener('click',async e=>{
+    const img=e.target.closest('.ch-img'); if(img){ $('#modalBody').innerHTML=`<div class="sec-h"><h2>Foto</h2><span class="spacer"></span><button type="button" class="btn ghost sm" data-close>Cerrar</button></div>${imgTag(img.dataset.fid,'ch-big',1600,'foto')}`; $('#modal').hidden=false; return; }
+    const b=e.target.closest('[data-ch]'); if(!b) return; const a=b.dataset.ch;
+    if(a==='quitar'){ CH.files.splice(+b.dataset.i,1); chPrev(); }
+    else if(a==='mas'){ b.disabled=true; try{ const r=await run('api_chat_list',0,CH.msgs[0]?CH.msgs[0].t:0); r.del.forEach(id=>CH.del.add(id)); CH.msgs=r.msgs.concat(CH.msgs); CH.mas=r.mas; const l=$('#chList'), h0=l.scrollHeight; chRender(false); l.scrollTop=l.scrollHeight-h0; }catch(er){ toast(errMsg(er)); b.disabled=false; } }
+    else if(a==='del'){
+      if(b.dataset.armed!=='1'){ b.dataset.armed='1'; const t=b.textContent; b.textContent='¿Borrar? Toque otra vez'; setTimeout(()=>{ if(b.isConnected){ b.dataset.armed=''; b.textContent=t; } },4000); return; }
+      try{ await run('api_chat_del',b.dataset.id); CH.del.add(b.dataset.id); chRender(false); chBadge(); }catch(er){ toast(errMsg(er)); }
+    }
+  });
+  setInterval(()=>{ if(!ME||document.visibilityState!=='visible') return; if(!chAbierto()&&(++CH.tk%4)) return; chLoad(); },12000);
+  setTimeout(()=>{ if(ME) chLoad(); },3000);
 }
 
 /* ---------- pestañas y eventos ---------- */
@@ -1409,10 +1497,11 @@ addEventListener('online',()=>{ if(ROT.pend.length) rotFlush(); });
 function showTab(t){
   if(ME&&ME.rol==='Rotulador'&&(t==='cap'||t==='avance')) t='rot';   // rol Rotulador: solo consulta y rotula
   $$('nav.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.tab===t));
-  ['cap','cat','sg','refs','ficha','rot','equipo','avance'].forEach(x=>$('#tab-'+x).hidden=x!==t);
+  ['cap','cat','sg','refs','ficha','rot','equipo','avance','chat'].forEach(x=>$('#tab-'+x).hidden=x!==t);
   LS.set('tab',t); renderAll(); sgFabShow();
   if(t==='equipo') loadAdmin();
   if(t==='rot') rotLoad();
+  if(t==='chat') chOpen();
 }
 function renderAll(){
   if(!REF) return;
@@ -1530,6 +1619,7 @@ function setMe(me){
   if(rotor && (!$('#tab-cap').hidden || !$('#tab-avance').hidden)) showTab('rot');
   $('#tabEquipo').hidden = (me.lvl||1)<3;
   $('#btnBell').hidden = (me.lvl||1)<2;
+  if(CH.uid!==me.id){ CH.uid=me.id; CH.msgs=[]; CH.del=new Set(); CH.last=0; CH.mas=false; CH.loaded=false; CH.env=null; setTimeout(chLoad,800); }   // chat: al cambiar de persona se vuelve a cargar
   $('#cardExport').hidden = (me.lvl||1)<2;
   $('#cardGestion').hidden = (me.lvl||1)<2;
   { const u=(window.APP_URL&&!/^<\?/.test(window.APP_URL))?window.APP_URL:''; $('#lnkGestion').href=u+'?gestion'; }

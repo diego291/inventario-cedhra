@@ -157,7 +157,7 @@ function derive() {
 
 /* ---------- navegación ---------- */
 const MODS = {};
-const TITLES = { inicio: ['Panel principal', 'Agenda, calendario y lo que requiere atención'], tablero: ['Panel principal', ''], buscador: ['Buscador', 'Un código, una serie o un bien: dónde está y qué código le toca'],
+const TITLES = { chat: ['Chat del equipo', 'Mensajes y fotos para todos los que entran con código'], inicio: ['Panel principal', 'Agenda, calendario y lo que requiere atención'], tablero: ['Panel principal', ''], buscador: ['Buscador', 'Un código, una serie o un bien: dónde está y qué código le toca'],
   ubic: ['Ubicaciones y actas', 'Todo de una ubicación en un solo lugar: datos, responsables, documentos e historial'], personas: ['Personas (responsables)', 'Una sola base de datos de quienes firman: se reutiliza en todas las ubicaciones y actas'],
   conteo: ['Conteo', 'Cada registro de la app con el código que le asigna la lógica del Excel'], codigos: ['Códigos asignados', 'Un código por bien, en el orden en que se etiquetan'],
   conservar: ['Conservar códigos', 'Códigos reservados del inventario anterior: bienes recientes, con serie o de bloques completos'],

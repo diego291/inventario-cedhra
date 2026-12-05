@@ -336,6 +336,22 @@ input.ocr-fill{border-color:var(--ok)!important;box-shadow:0 0 0 2px var(--ok-bg
 .fitems{padding-left:10px;border-left:2px solid var(--accent);margin:2px 0 4px 6px}
 @media (max-width:520px){.fhead .hint{display:none}.pill{min-width:24px;padding:2px 5px}}
 
+.ch-wrap{display:flex;flex-direction:column;height:calc(100dvh - 170px);min-height:320px}
+.ch-list{flex:1;overflow-y:auto;padding:8px 2px;display:flex;flex-direction:column;gap:6px}
+.ch-day{align-self:center;font-size:12px;color:var(--muted);background:var(--surface2);padding:2px 12px;border-radius:10px;margin:8px 0 2px}
+.ch-m{max-width:84%;border-radius:14px;padding:7px 11px;background:var(--surface);border:1px solid var(--line);align-self:flex-start;overflow-wrap:anywhere;white-space:pre-wrap}
+.ch-m.me{align-self:flex-end;background:var(--navy);color:var(--navy-fg);border-color:transparent}
+.ch-m .ch-n{font-size:12px;font-weight:700;opacity:.85;display:block}.ch-m .ch-n i{font-style:normal;font-weight:400;opacity:.7}
+.ch-m small{display:flex;gap:8px;align-items:center;font-size:11px;opacity:.7;margin-top:2px;white-space:normal}
+.ch-m small button{background:none;border:0;padding:0;cursor:pointer;font-size:12px;opacity:.8}
+.ch-m.env{opacity:.6}.ch-m a{color:inherit;text-decoration:underline}
+.ch-img{max-width:100%;max-height:230px;border-radius:10px;display:block;margin-top:4px;cursor:zoom-in;background:var(--surface2);min-height:60px}
+.ch-more{align-self:center}
+.ch-form{display:flex;gap:6px;align-items:flex-end;padding-top:8px;border-top:1px solid var(--line)}
+.ch-form textarea{flex:1;min-height:42px;max-height:120px;resize:none}
+.ch-cam{min-width:44px;justify-content:center;cursor:pointer}
+.ch-prev{display:flex;gap:8px;flex-wrap:wrap;padding:8px 0}.ch-prev div{position:relative}.ch-prev img{width:64px;height:64px;object-fit:cover;border-radius:8px;display:block}.ch-prev button{position:absolute;top:-6px;right:-6px;border-radius:50%;width:22px;height:22px;border:0;background:var(--bad);color:#fff;cursor:pointer;line-height:1}
+.ch-big{max-width:100%;max-height:78vh;display:block;margin:0 auto;border-radius:8px}
 .rt-tot{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface);margin:8px 0}.rt-tot .rt-top b{font-size:16px}.rt-tot .rt-top .hint{margin-left:auto}
 .rt-u{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--surface);cursor:pointer;text-align:left;font:inherit;color:var(--fg);width:100%}
 .rt-u b{font-size:15px}.rt-u .prog{height:8px}
@@ -371,6 +387,7 @@ input.ocr-fill{border-color:var(--ok)!important;box-shadow:0 0 0 2px var(--ok-bg
     <button role="tab" data-tab="refs" aria-selected="false">Referencias</button>
     <button role="tab" data-tab="ficha" aria-selected="false">Ficha</button>
     <button role="tab" data-tab="rot" aria-selected="false">Rotular</button>
+    <button role="tab" data-tab="chat" aria-selected="false" id="tabChat">💬 Chat<span class="tbadge" id="chBadge" hidden></span></button>
     <button role="tab" data-tab="equipo" aria-selected="false" id="tabEquipo" hidden>Equipo<span class="tbadge" id="eqBadge" hidden></span></button>
     <button role="tab" data-tab="avance" aria-selected="false" id="tabAvance">Avance</button>
   </nav>
@@ -603,6 +620,17 @@ input.ocr-fill{border-color:var(--ok)!important;box-shadow:0 0 0 2px var(--ok-bg
   </section>
 
   <!-- ===== ROTULAR (v9.37): escribir los códigos en físico, por aula ===== -->
+  <section class="tab" id="tab-chat" hidden>
+    <div class="ch-wrap">
+      <div class="ch-list" id="chList" aria-live="polite"></div>
+      <div class="ch-prev" id="chPrev" hidden></div>
+      <form class="ch-form" id="chForm" autocomplete="off">
+        <label class="btn ch-cam" title="Adjuntar fotos">📷<input type="file" accept="image/*" multiple hidden id="chFile"></label>
+        <textarea id="chTx" rows="1" maxlength="1000" placeholder="Escriba un mensaje para el equipo…"></textarea>
+        <button class="btn primary" id="chSend" type="submit">Enviar</button>
+      </form>
+    </div>
+  </section>
   <section class="tab" id="tab-rot" hidden>
     <div class="card" id="rotBox"><div class="empty">Cargando…</div></div>
   </section>
