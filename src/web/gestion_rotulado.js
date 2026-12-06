@@ -43,7 +43,6 @@ function rotPlanDe(u, cg) {
     g.c.push(code);
     if (a === 'cambiar' && ap) g.p[code] = ap.slice(0, 40);
     const idt = rotIdent(c); if (idt) (g.s = g.s || {})[code] = idt;
-    const fr = ((X.reg[rotId(c)] || {}).fotos || [])[0]; if (fr) (g.h = g.h || {})[code] = fr.id;
     if (nRow.get(c.row) > 1) (g.n = g.n || {})[code] = iRow.get(c) + ' de ' + nRow.get(c.row);
     const ob = String((c.row && c.row.Q) || '').replace(/\s+/g, ' ').trim(); if (ob) (g.o = g.o || {})[code] = ob.slice(0, 120);
     if (!g.f) { const f = ((X.reg[rotId(c)] || {}).fotos || [])[0]; if (f) g.f = f.id; }
@@ -53,7 +52,6 @@ function rotPlanDe(u, cg) {
   // la hoja admite ~48 000 caracteres por ubicación: si el detalle no cabe, se quita primero la observación y luego la serie
   if (JSON.stringify(groups).length > 46000) groups.forEach(g => { delete g.o; });
   if (JSON.stringify(groups).length > 46000) groups.forEach(g => { delete g.s; });
-  if (JSON.stringify(groups).length > 46000) groups.forEach(g => { delete g.h; });
   if (JSON.stringify(groups).length > 46000) groups.forEach(g => { delete g.n; });
   return { groups, listos: groups.reduce((a, g) => a + g.c.length, 0), pend };
 }
