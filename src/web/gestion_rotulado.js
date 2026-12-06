@@ -42,10 +42,14 @@ function rotPlanDe(u, cg) {
     g.c.push(code);
     if (a === 'cambiar' && ap) g.p[code] = ap.slice(0, 40);
     const idt = rotIdent(c); if (idt) (g.s = g.s || {})[code] = idt;
+    const ob = String((c.row && c.row.Q) || '').replace(/\s+/g, ' ').trim(); if (ob) (g.o = g.o || {})[code] = ob.slice(0, 120);
     if (!g.f) { const f = ((X.reg[rotId(c)] || {}).fotos || [])[0]; if (f) g.f = f.id; }
   });
   const groups = [...G.values()].sort((x, y) => (+!!y.m - +!!x.m) || String(x.b).localeCompare(String(y.b)) || String(x.d).localeCompare(String(y.d)));
   groups.forEach((g, i) => { g.k = 'g' + (i + 1); g.c.sort(); if (!Object.keys(g.p).length) delete g.p; });
+  // la hoja admite ~48 000 caracteres por ubicación: si el detalle no cabe, se quita primero la observación y luego la serie
+  if (JSON.stringify(groups).length > 46000) groups.forEach(g => { delete g.o; });
+  if (JSON.stringify(groups).length > 46000) groups.forEach(g => { delete g.s; });
   return { groups, listos: groups.reduce((a, g) => a + g.c.length, 0), pend };
 }
 /** Bienes NUEVOS cuyo código en SIGES es otro (ROT_MAPA) y todavía sin decisión 'alias'. */
