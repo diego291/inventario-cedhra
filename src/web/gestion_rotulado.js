@@ -74,7 +74,11 @@ async function rotCargar(force) {
 }
 const rotEst = nom => ((UI.rot.est && UI.rot.est.ubics) || []).find(x => norm(x.u) === norm(nom));
 /** El plan publicado tiene el mismo contenido que el plan actual? (compara solo la cantidad: el detalle viaja al publicar) */
-const rotAlDia = (e, plan) => e && e.n === plan.listos;
+const rotHashC = new WeakMap();
+const rotHash = o => { if (rotHashC.has(o)) return rotHashC.get(o); const s = JSON.stringify(o); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; const r = h.toString(36); rotHashC.set(o, r); return r; };
+const rotSigs = () => LS.get('rotSig', {});
+/** Al día = misma cantidad y, desde este equipo, el mismo detalle (serie, observación, fotos) que se publicó la última vez. */
+const rotAlDia = (e, plan, nom) => e && e.n === plan.listos && (!nom || rotSigs()[nom] === rotHash(plan.groups));
 MODS.rotulado = {
   extra() { return ''; },
   html() {
@@ -97,7 +101,7 @@ MODS.rotulado = {
       const en = e ? (e.activos || []).map(a => esc(a.p) + ' (' + a.n + ')').join(', ') : '';
       const nn = e ? (typeof e.notas === 'number' ? e.notas : e.notas.length) : 0;
       return `<tr><td><b>${esc(x.u.u)}</b></td><td class="n">${fmtN(x.u.n)}</td><td class="n"><b>${fmtN(p.listos)}</b></td><td class="n">${p.pend.length ? `<a href="#" data-act="rtPend" data-u="${esc(x.u.u)}" style="color:var(--bad,#C62828)">${p.pend.length}</a>` : '·'}</td>
-        <td>${e ? (rotAlDia(e, p) ? `<span class="chip ok">Publicado</span>` : `<span class="chip wa" title="El plan cambió: publicado ${fmtN(e.n)}, ahora ${fmtN(p.listos)}">Desactualizado</span>`) : '<span class="hint">sin publicar</span>'}</td>
+        <td>${e ? (rotAlDia(e, p, x.u.u) ? `<span class="chip ok">Publicado</span>` : `<span class="chip wa" title="El plan cambió o falta publicar el detalle nuevo (publicado ${fmtN(e.n)}, ahora ${fmtN(p.listos)}). Toque Actualizar.">Desactualizado</span>`) : '<span class="hint">sin publicar</span>'}</td>
         <td style="min-width:140px">${e ? `<div style="height:8px;background:#E6E9EE;border-radius:9px;overflow:hidden"><div style="height:100%;width:${pc}%;background:#2E7D32"></div></div><span class="hint">${fmtN(e.hechos)} de ${fmtN(e.n)}</span>` : ''}</td>
         <td class="hint">${e && e.rev ? (e.rev.e === 'completada' ? '<span class="chip ok">✓ Cerrada</span> ' : e.rev.e === 'revision' ? '<span class="chip wa">⏳ En revisión</span> ' : '<span class="chip bad">↩ Devuelta</span> ') : ''}${en || ''}</td><td>${e && e.nf ? `<a href="#" data-act="rtFotos" data-u="${esc(x.u.u)}" title="Evidencia">📷 ${e.nf}</a> ` : ''}${nn ? `<a href="#" data-act="rtNotas" data-u="${esc(x.u.u)}">⚠ ${nn}</a> ` : ''}${e && e.an ? `<span title="${esc(e.an)}">📝</span>` : ''}</td>
         <td style="white-space:nowrap"><button class="btn sm" type="button" data-act="rtPub" data-u="${esc(x.u.u)}"${p.listos ? '' : ' disabled'}>${e ? '↻ Actualizar' : '📤 Publicar'}</button> <button class="btn sm" type="button" data-act="rtPdf" data-u="${esc(x.u.u)}"${p.listos ? '' : ' disabled'} title="Guía impresa">🖨</button>${e ? (e.rev && e.rev.e === 'completada' ? ` <button class="btn sm" type="button" data-act="rtAbrir" data-u="${esc(x.u.u)}" title="Reabrir para corregir">↩ Reabrir</button>` : ` <button class="btn sm${e.hechos >= e.n && e.n ? ' pri' : ''}" type="button" data-act="rtCerrar" data-u="${esc(x.u.u)}" title="Cerrar el aula: ya no se modifica desde Captura">🔒 Cerrar</button>`) + ` <button class="btn sm" type="button" data-act="rtNota" data-u="${esc(x.u.u)}" title="Nota para quienes rotulan esta aula">📝</button>` : ''}${e ? ` <button class="btn sm ghost" type="button" data-act="rtDel" data-u="${esc(x.u.u)}" title="Quitar el plan y su avance">✕</button>` : ''}</td></tr>`;
@@ -135,7 +139,13 @@ async function rotPublicar(nombres, b) {
   const t = b && b.textContent; if (b) { b.disabled = true; b.textContent = 'Publicando…'; }
   try {
     for (let i = 0; i < L.length; i += 25) { UI.rot.est = await api('api_g_rotPublicar', L.slice(i, i + 25).map(x => ({ u: x.u.u, groups: x.plan.groups })), false); }
-    toast(`${L.length} ubicación(es) publicadas · ${fmtN(L.reduce((a, x) => a + x.plan.listos, 0))} códigos`);
+    // comprueba que el servidor guardó el detalle nuevo (si todavía tiene la versión anterior, lo descarta en silencio)
+    const conDet = L.find(x => x.plan.groups.some(g => g.h || g.s || g.o || g.n));
+    let falta = false;
+    if (conDet) { try { const d = await api('api_rot_ubic', conDet.u.u); const gs = d.groups || []; falta = !gs.some(g => g.h || g.s || g.o || g.n); } catch (e) {} }
+    if (falta) toast('Se publicó, pero el servidor todavía no guarda el detalle nuevo (foto, serie, observación). Espere 1–2 minutos o use Configuración › Sistema › Actualizar y vuelva a publicar.', true);
+    else { const sg = rotSigs(); L.forEach(x => { sg[x.u.u] = rotHash(x.plan.groups); }); LS.set('rotSig', sg);
+      toast(`${L.length} ubicación(es) publicadas · ${fmtN(L.reduce((a, x) => a + x.plan.listos, 0))} códigos`); }
   } catch (e) { toast(errMsg(e), true); }
   if (b) { b.disabled = false; b.textContent = t; }
   render();
