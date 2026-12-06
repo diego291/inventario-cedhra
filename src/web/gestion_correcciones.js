@@ -7,7 +7,8 @@ function corrUsados(blk) {
   const p = corrL() + '-' + blk + '-', m = new Map();
   (BASE.inv || []).forEach(o => { const c = String(o.code).toUpperCase(); if (c.startsWith(p)) m.set(c, 'el inventario anterior'); });
   (BASE.extra || []).forEach(o => { const c = String(o.code).toUpperCase(); if (c.startsWith(p)) m.set(c, 'los códigos agregados'); });
-  Object.keys(D.fij || {}).forEach(k => { const v = D.fij[k], c = String((v && v.c) || v || '').toUpperCase(); if (c.startsWith(p)) m.set(c, 'un bien ya fijado'); });
+  Object.keys(D.fij || {}).forEach(k => { const mm = /^REG:([^:]+):\d+$/.exec(k); if (mm && !/^x\d+$/.test(mm[1]) && !X.reg[mm[1]]) return;   // fijado de un registro ya eliminado: no cuenta
+    const v = D.fij[k], c = String((v && v.c) || v || '').toUpperCase(); if (c.startsWith(p)) m.set(c, 'un bien ya fijado'); });
   return m;
 }
 /** Último correlativo de la familia que se ve en el conteo o en el inventario (incluye los calculados). */

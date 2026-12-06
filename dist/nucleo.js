@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.59.0';
+var NUCLEO_VERSION = '9.60.0';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -2508,6 +2508,11 @@ function api_g_fijar(tok, list) {
     return { ok: true, fij: gFij_() };
   });
 }
+/** Códigos fijados cuyo registro sigue vivo: si se elimina un registro, su código fijado queda huérfano y ya no bloquea ni cuenta. */
+function gFijVivos_() {
+  var live = {}; rows_(SH.REG, NREG).forEach(function (r) { var o = regOut_(r); if (o.id && !o.del) live[o.id] = 1; });
+  return gRows_(GS.FIJ).filter(function (r) { var m = /^REG:([^:]+):\d+$/.exec(str_(r[0]).trim()); return !m || /^x\d+$/.test(m[1]) || live[m[1]]; });
+}
 /** Último correlativo conocido de una familia (inventario anterior, códigos agregados y bienes ya fijados). Solo lectura. */
 function api_g_corrMax(tok, blk) {
   auth_(tok, 'Supervisor');
@@ -2517,7 +2522,7 @@ function api_g_corrMax(tok, blk) {
   function ver(c) { c = str_(c).trim(); var m = /^\d{5}-(\d{4})-(\d{4})$/.exec(c); if (m && m[1] === blk) { n++; var k = parseInt(m[2], 10); if (k > mx) mx = k; } }
   gRows_(GS.INV).forEach(function (r) { ver(r[0]); });
   gRows_(GS.EXT).forEach(function (r) { ver(r[0]); });
-  gRows_(GS.FIJ).forEach(function (r) { ver(r[1]); });
+  gFijVivos_().forEach(function (r) { ver(r[1]); });
   return { blk: blk, max: mx, n: n };
 }
 /** Correcciones de conteo: agrega N bienes que faltaron en una ubicación y les fija los códigos que el encargado eligió (rango de correlativos).
@@ -2543,7 +2548,7 @@ function api_g_corregir(tok, o) {
     var usados = {};
     gRows_(GS.INV).forEach(function (r) { var c = str_(r[0]).trim().toUpperCase(); if (c) usados[c] = 'el inventario anterior'; });
     gRows_(GS.EXT).forEach(function (r) { var c = str_(r[0]).trim().toUpperCase(); if (c) usados[c] = 'los códigos agregados'; });
-    var fj = gRows_(GS.FIJ); fj.forEach(function (r) { var c = str_(r[1]).trim().toUpperCase(); if (c) usados[c] = 'un bien ya fijado'; });
+    var fj = gFijVivos_(); fj.forEach(function (r) { var c = str_(r[1]).trim().toUpperCase(); if (c) usados[c] = 'un bien ya fijado'; });
     codes.forEach(function (c) { if (usados[c]) throw valErr_('El código ' + c + ' ya está en ' + usados[c] + '. Elija otro rango.'); });
     var sh = regSheet_(), id = 'C' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
     var bien = String(o.bien || '').trim();
