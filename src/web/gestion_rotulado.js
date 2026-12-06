@@ -132,9 +132,9 @@ MODS.rotulado = {
       <div class="tw"><table class="t"><thead><tr><th>Ubicación</th><th class="n">Bienes</th><th class="n">Listos</th><th class="n">Pend.</th><th>Plan</th><th>Avance</th><th>En curso</th><th>Avisos</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="9" class="hint">Nada con ese filtro.</td></tr>'}</tbody></table></div></div>`;
   }
 };
-async function rotPublicar(nombres, b) {
+async function rotPublicar(nombres, b, auto) {
   const all = rotData(), L = all.filter(x => nombres.includes(x.u.u) && x.plan.listos);
-  if (!L.length) return toast('No hay bienes listos para publicar', true);
+  if (!L.length) { if (!auto) toast('No hay bienes listos para publicar', true); return; }
   const t = b && b.textContent; if (b) { b.disabled = true; b.textContent = 'Publicando…'; }
   try {
     for (let i = 0; i < L.length; i += 25) { UI.rot.est = await api('api_g_rotPublicar', L.slice(i, i + 25).map(x => ({ u: x.u.u, groups: x.plan.groups })), false); }
@@ -142,12 +142,30 @@ async function rotPublicar(nombres, b) {
     const conDet = L.find(x => x.plan.groups.some(g => g.h || g.s || g.o || g.n));
     let falta = false;
     if (conDet) { try { const d = await api('api_rot_ubic', conDet.u.u); const gs = d.groups || []; falta = !gs.some(g => g.h || g.s || g.o || g.n); } catch (e) {} }
-    if (falta) toast('Se publicó, pero el servidor todavía no guarda el detalle nuevo (foto, serie, observación). Espere 1–2 minutos o use Configuración › Sistema › Actualizar y vuelva a publicar.', true);
+    if (falta && auto) ROTAUTO.err = Date.now();   // el servidor aún no guarda el detalle: no insistir durante 5 min
+    if (falta) { if (!auto) toast('Se publicó, pero el servidor todavía no guarda el detalle nuevo (foto, serie, observación). Espere 1–2 minutos o use Configuración › Sistema › Actualizar y vuelva a publicar.', true); }
     else { const sg = rotSigs(); L.forEach(x => { sg[x.u.u] = rotHash(x.plan.groups); }); LS.set('rotSig', sg);
-      toast(`${L.length} ubicación(es) publicadas · ${fmtN(L.reduce((a, x) => a + x.plan.listos, 0))} códigos`); }
-  } catch (e) { toast(errMsg(e), true); }
-  if (b) { b.disabled = false; b.textContent = t; }
-  render();
+      toast(auto ? `🔄 Rotulado actualizado solo: ${L.map(x => x.u.u).slice(0, 4).join(', ')}${L.length > 4 ? ' y ' + (L.length - 4) + ' más' : ''}` : `${L.length} ubicación(es) publicadas · ${fmtN(L.reduce((a, x) => a + x.plan.listos, 0))} códigos`); }
+  } catch (e) { if (!auto) toast(errMsg(e), true); else throw e; }
+  finally { if (b) { b.disabled = false; b.textContent = t; } }
+  if (!auto || MOD === 'rotulado') render();
+}
+/** Correcciones automáticas: si una aula ya publicada cambió en Gestión (corrección, registro editado, código fijado…), se vuelve a publicar sola para que Captura › Rotular lo muestre. El avance no se toca. */
+const ROTAUTO = { busy: false, t: 0, err: 0 };
+async function rotAuto() {
+  if (ROTAUTO.busy || !D || !BASE || !R || !X || !X.hasBase || !ME || ME.lvl < 2) return;
+  if (document.visibilityState !== 'visible' || Date.now() - ROTAUTO.err < 300000) return;
+  const est = UI.rot.est; if (!est || !est.ubics) return;
+  const sigs = rotSigs(), cand = [];
+  rotData().forEach(x => {
+    const e = rotEst(x.u.u); if (!e || !x.plan.listos || rotAlDia(e, x.plan, x.u.u)) return;
+    if (e.n > 0 && e.n - x.plan.listos > 3 && x.plan.listos < e.n * 0.8) return;   // caída grande: no se publica sola, queda «Desactualizado» para revisarla a mano
+    cand.push(x.u.u);
+  });
+  if (!cand.length) return;
+  ROTAUTO.busy = true;
+  try { await rotPublicar(cand, null, true); } catch (e) { ROTAUTO.err = Date.now(); }
+  ROTAUTO.busy = false;
 }
 /* ----- guía impresa (opción D): MALO primero, rangos, tira de control ----- */
 function rotGuia(us) {
@@ -213,6 +231,7 @@ setInterval(async () => {
       try { if (window.Notification && Notification.permission === 'granted') new Notification('Rotulado', { body: nuevo }); } catch (e) {}
     }
     LS.set(rotPollKey, r.pend);
+    rotAuto().catch(() => {});
     const sig = JSON.stringify([r.ubics.map(x => [x.u, x.hechos, x.activos, x.rev && x.rev.e, x.nf, (x.ayu || []).length, x.n, x.an]), r.quien && r.quien.filas.map(f => [f.pid, f.u, f.d, f.res, f.esc, f.desde, f.hasta])]), cambio = sig !== UI.rot.sig;   // solo se redibuja si algo cambió (así no salta la pantalla)
     if (cambio && MOD === 'rotulado' && !(document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))) { UI.rot.sig = sig; render(); }
   } catch (e) {}
