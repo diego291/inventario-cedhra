@@ -1436,7 +1436,7 @@ function rotGroup(g,S){
   let ult=''; g.c.forEach(c=>{ const a=ROT.data.av[c]; if(a&&(a.e==='escrito'||a.e==='verificado')) ult=c; });
   if(ult&&!done) body.push(`<div class="rt-last"><span class="cd">${rotCode(ult)}</span><span class="rt-ya">✓ ya escrito</span></div><div class="rt-dots">⋮</div>`);
   if(mine.length){
-    body.push(mine.map((c,j)=>`<div class="rt-c${j===0?' sig':''}" data-c="${esc(c)}">${j===0?'<span class="rt-sg">SIGUIENTE</span>':''}<div class="cd">${rotCode(c)}${g.p&&g.p[c]?`<small>antes: ${esc(g.p[c])}</small>`:''}${g.s&&g.s[c]?`<small>serie ${esc(g.s[c])}</small>`:''}</div><button class="btn primary" data-act="ok" data-c="${esc(c)}" data-e="${est}" type="button">${ver?'✓ Verificado':'✓ Escrito'}</button></div>`).join(''));
+    body.push(mine.map((c,j)=>`<div class="rt-c${j===0?' sig':''}" data-c="${esc(c)}">${j===0?'<span class="rt-sg">SIGUIENTE</span>':''}<div class="cd">${rotCode(c)}${g.p&&g.p[c]?`<small>antes: ${esc(g.p[c])}</small>`:''}${g.s&&g.s[c]?`<small class="rt-id">${esc(g.s[c])}</small>`:''}</div><button class="btn primary" data-act="ok" data-c="${esc(c)}" data-e="${est}" type="button">${ver?'✓ Verificado':'✓ Escrito'}</button></div>`).join(''));
     body.push(`<div class="row"><button class="btn primary" data-act="all" data-e="${est}" type="button">Marcar los ${mine.length} como ${ver?'verificados':'escritos'}</button><button class="btn" data-act="free" type="button">Soltar los que no use</button></div>`);
   } else if(done){
     body.push('<div class="status ok">✓ Este grupo está completo.</div>');

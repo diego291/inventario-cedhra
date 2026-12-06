@@ -10,6 +10,14 @@ UI.rot.og = UI.rot.og || LS.get('rotOgG', {});
 const ROT_MAPA = { '11674-1501-0008': '11674-1599-0044', '11674-1501-0009': '11674-1599-0045', '11674-1501-0010': '11674-1599-0046' };
 const rotClean = s => String(s || '').replace(/^(🔒|↺)\s*/, '').replace(/\s*·\s*tenía etiqueta.*$/, '').trim();
 const rotId = c => String(c.row && c.row.id != null && c.row.id !== '' ? c.row.id : 'x' + (c.row && c.row.ROW));
+/** Cómo reconocer ese bien en el aula: serie y marca/modelo del registro (solo si el registro es de 1 bien; si son varios no identifica a ninguno). */
+const rotIdent = c => {
+  const r = c.row; if (!r || r.L !== 1) return '';
+  const e = String(r.E || '').trim(), p = String(r.P || '').trim(), ps = [];
+  if (e && !Motor.util.isCode(e) && !norm(p).includes(norm(e))) ps.push('S/N ' + e);
+  if (p) ps.push(p);
+  return ps.join(' · ').slice(0, 90);
+};
 /** Arma el plan de una ubicación. Devuelve {groups, listos, pend:[{c, por}]}. */
 function rotPlanDe(u, cg) {
   const fj = D.fij || {}, dec = D.dec || {}, G = new Map(), pend = [];
@@ -33,6 +41,7 @@ function rotPlanDe(u, cg) {
     if (!g) { const reg = X.reg[rotId(c)] || {}, f = (reg.fotos || [])[0]; G.set(k, g = { k: '', b: String(c.D), d: rotClean(c.C).slice(0, 90), q: q.slice(0, 20), a, m: malo ? 1 : 0, f: f ? f.id : '', c: [], p: {} }); if (q) g.d = (rotClean(c.C) + ' · ' + q).slice(0, 90); }
     g.c.push(code);
     if (a === 'cambiar' && ap) g.p[code] = ap.slice(0, 40);
+    const idt = rotIdent(c); if (idt) (g.s = g.s || {})[code] = idt;
     if (!g.f) { const f = ((X.reg[rotId(c)] || {}).fotos || [])[0]; if (f) g.f = f.id; }
   });
   const groups = [...G.values()].sort((x, y) => (+!!y.m - +!!x.m) || String(x.b).localeCompare(String(y.b)) || String(x.d).localeCompare(String(y.d)));

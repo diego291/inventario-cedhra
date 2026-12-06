@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.52.0';
+var NUCLEO_VERSION = '9.53.0';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -2611,7 +2611,7 @@ function rotValida_(grupos) {
     var o = { k: String(g.k || ('g' + i)).slice(0, 60), b: String(g.b || '').slice(0, 10), d: String(g.d || '').slice(0, 90), q: String(g.q || '').slice(0, 20),
       a: ['escribir', 'verificar', 'cambiar'].indexOf(g.a) >= 0 ? g.a : 'escribir', m: g.m ? 1 : 0, f: String(g.f || '').slice(0, 80), c: cs };
     if (g.p && typeof g.p === 'object') { o.p = {}; Object.keys(g.p).forEach(function (c) { o.p[c] = String(g.p[c] || '').slice(0, 40); }); }
-    if (g.s && typeof g.s === 'object') { o.s = {}; Object.keys(g.s).forEach(function (c) { o.s[c] = String(g.s[c] || '').slice(0, 60); }); }
+    if (g.s && typeof g.s === 'object') { o.s = {}; Object.keys(g.s).forEach(function (c) { o.s[c] = String(g.s[c] || '').slice(0, 90); }); }
     return o;
   });
 }
