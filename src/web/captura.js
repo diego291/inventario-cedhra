@@ -1433,6 +1433,7 @@ function rotGroup(g,S){
   const rng=g.c.length>1?`${esc(g.c[0])} → ${esc(g.c[g.c.length-1])}`:esc(g.c[0]);
   const body=[];
   if(g.f) body.push(imgTag(g.f,'rt-img',700,g.d));
+  if(g.x) body.push(`<div class="rt-x"><b>📋 Qué es este bien (según el conteo)</b><span>${esc(g.x)}</span></div>`);
   body.push(`<div class="hint">${ver?'Ya tienen su código: solo compruebe que la etiqueta sea legible y coincida.':g.a==='cambiar'?'Tienen otra etiqueta: tápela o reetiquétela con el código nuevo.':'Escriba el código en cada bien con marcador permanente.'}${g.m?' <b style="color:var(--bad)">Calidad MALO: rotúlelos aparte, van al descargo.</b>':''} Serie completa del grupo: <b>${rng}</b></div>`);
   // último código ya escrito de este grupo (el más avanzado en el orden de la serie): ayuda a retomar justo donde se quedó
   let ult=''; g.c.forEach(c=>{ const a=ROT.data.av[c]; if(a&&(a.e==='escrito'||a.e==='verificado')) ult=c; });

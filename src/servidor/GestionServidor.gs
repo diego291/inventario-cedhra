@@ -1147,6 +1147,7 @@ function rotValida_(grupos) {
       a: ['escribir', 'verificar', 'cambiar'].indexOf(g.a) >= 0 ? g.a : 'escribir', m: g.m ? 1 : 0, f: String(g.f || '').slice(0, 80), c: cs };
     if (g.p && typeof g.p === 'object') { o.p = {}; Object.keys(g.p).forEach(function (c) { o.p[c] = String(g.p[c] || '').slice(0, 40); }); }
     if (g.s && typeof g.s === 'object') { o.s = {}; Object.keys(g.s).forEach(function (c) { o.s[c] = String(g.s[c] || '').slice(0, 90); }); }
+    if (g.x) o.x = String(g.x).slice(0, 400);
     if (g.h && typeof g.h === 'object') { o.h = {}; Object.keys(g.h).forEach(function (c) { o.h[c] = String(g.h[c] || '').slice(0, 80); }); }
     if (g.n && typeof g.n === 'object') { o.n = {}; Object.keys(g.n).forEach(function (c) { o.n[c] = String(g.n[c] || '').slice(0, 12); }); }
     if (g.o && typeof g.o === 'object') { o.o = {}; Object.keys(g.o).forEach(function (c) { o.o[c] = String(g.o[c] || '').slice(0, 120); }); }

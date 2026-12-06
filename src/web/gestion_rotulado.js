@@ -44,7 +44,8 @@ function rotPlanDe(u, cg) {
     if (a === 'cambiar' && ap) g.p[code] = ap.slice(0, 40);
     const idt = rotIdent(c); if (idt) (g.s = g.s || {})[code] = idt;
     if (nRow.get(c.row) > 1) (g.n = g.n || {})[code] = iRow.get(c) + ' de ' + nRow.get(c.row);
-    const ob = String((c.row && c.row.Q) || '').replace(/\s+/g, ' ').trim(); if (ob) (g.o = g.o || {})[code] = ob.slice(0, 120);
+    if (au99(c)) { if (!g.x) { const t = auObs(c); if (t) g.x = t.slice(0, 400); } }   // familias 99: la observación ES la descripción del bien; se envía completa
+    else { const ob = String((c.row && c.row.Q) || '').replace(/\s+/g, ' ').trim(); if (ob) (g.o = g.o || {})[code] = ob.slice(0, 120); }
     if (!g.f) { const f = ((X.reg[rotId(c)] || {}).fotos || [])[0]; if (f) g.f = f.id; }
   });
   const groups = [...G.values()].sort((x, y) => (+!!y.m - +!!x.m) || String(x.b).localeCompare(String(y.b)) || String(x.d).localeCompare(String(y.d)));
