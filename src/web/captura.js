@@ -836,6 +836,8 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{ if(e.target.closest('#modalBody [data-ci]')) corrCalc(); });
 document.addEventListener('change',e=>{ if(e.target.closest('#modalBody [data-ci]')) corrCalc(); });
+document.addEventListener('click',e=>{ const t=e.target.closest('.rt-th'); if(!t) return; e.preventDefault();
+  $('#modalBody').innerHTML=`<div class="sec-h"><h2>Foto</h2><span class="spacer"></span><button type="button" class="btn ghost sm" data-close>Cerrar</button></div>${imgTag(t.dataset.big,'',1200,'')}`; $('#modal').hidden=false; });
 /* ---------- lista de registros ---------- */
 function renderItems(){
   const u=curUbic(), s=slug(u);
@@ -1430,13 +1432,21 @@ function rotGroup(g,S){
   const mine=S.mias, ver=g.a==='verificar', est=ver?'verificado':'escrito';
   const rng=g.c.length>1?`${esc(g.c[0])} → ${esc(g.c[g.c.length-1])}`:esc(g.c[0]);
   const body=[];
-  if(g.f) body.push(imgTag(g.f,'rt-img',700,g.d));
+  if(g.f&&!(g.h&&Object.keys(g.h).length)) body.push(imgTag(g.f,'rt-img',700,g.d));
   body.push(`<div class="hint">${ver?'Ya tienen su código: solo compruebe que la etiqueta sea legible y coincida.':g.a==='cambiar'?'Tienen otra etiqueta: tápela o reetiquétela con el código nuevo.':'Escriba el código en cada bien con marcador permanente.'}${g.m?' <b style="color:var(--bad)">Calidad MALO: rotúlelos aparte, van al descargo.</b>':''} Serie completa del grupo: <b>${rng}</b></div>`);
   // último código ya escrito de este grupo (el más avanzado en el orden de la serie): ayuda a retomar justo donde se quedó
   let ult=''; g.c.forEach(c=>{ const a=ROT.data.av[c]; if(a&&(a.e==='escrito'||a.e==='verificado')) ult=c; });
   if(ult&&!done) body.push(`<div class="rt-last"><span class="cd">${rotCode(ult)}</span><span class="rt-ya">✓ ya escrito</span></div><div class="rt-dots">⋮</div>`);
   if(mine.length){
-    body.push(mine.map((c,j)=>`<div class="rt-c${j===0?' sig':''}" data-c="${esc(c)}">${j===0?'<span class="rt-sg">SIGUIENTE</span>':''}<div class="cd">${rotCode(c)}${g.p&&g.p[c]?`<small>antes: ${esc(g.p[c])}</small>`:''}${g.s&&g.s[c]?`<small class="rt-id">${esc(g.s[c])}</small>`:''}${g.o&&g.o[c]?`<small class="rt-ob">📝 ${esc(g.o[c])}</small>`:''}</div><button class="btn primary" data-act="ok" data-c="${esc(c)}" data-e="${est}" type="button">${ver?'✓ Verificado':'✓ Escrito'}</button></div>`).join(''));
+    body.push(mine.map((c,j)=>{
+      const sg=j===0?'<span class="rt-sg">SIGUIENTE</span>':'', btn=`<button class="btn primary" data-act="ok" data-c="${esc(c)}" data-e="${est}" type="button">${ver?'✓ Verificado':'✓ Escrito'}</button>`;
+      const dt=x=>({s:(g.s&&g.s[x])||'',o:(g.o&&g.o[x])||'',h:(g.h&&g.h[x])||'',n:(g.n&&g.n[x])||''}), d=dt(c), pv=j>0?dt(mine[j-1]):null;
+      const ant=g.p&&g.p[c]?`<small>antes: ${esc(g.p[c])}</small>`:'';
+      if(!(d.s||d.o||d.h||d.n)) return `<div class="rt-c${j===0?' sig':''}" data-c="${esc(c)}">${sg}<div class="cd">${rotCode(c)}${ant}</div>${btn}</div>`;
+      const nv=!pv||pv.s!==d.s||pv.o!==d.o||pv.h!==d.h;   // el detalle se repite solo cuando cambia respecto al código anterior
+      const th=d.h&&(!pv||pv.h!==d.h)?`<span class="rt-th" data-big="${esc(d.h)}">${imgTag(d.h,'',240,g.d)}</span>`:'';
+      return `<div class="rt-c rt-k${j===0?' sig':''}" data-c="${esc(c)}">${sg}<div class="rt-kt">${th}<div class="rt-ki"><b>${esc(g.d)}${d.n?' · '+esc(d.n):''}</b>${nv&&d.s?`<span class="rt-tag">${esc(d.s)}</span>`:''}${nv&&d.o?`<span class="rt-ob">📝 ${esc(d.o)}</span>`:''}</div></div><div class="rt-kb"><div class="cd">${rotCode(c)}${ant}</div>${btn}</div></div>`;
+    }).join(''));
     body.push(`<div class="row"><button class="btn primary" data-act="all" data-e="${est}" type="button">Marcar los ${mine.length} como ${ver?'verificados':'escritos'}</button><button class="btn" data-act="free" type="button">Soltar los que no use</button></div>`);
   } else if(done){
     body.push('<div class="status ok">✓ Este grupo está completo.</div>');

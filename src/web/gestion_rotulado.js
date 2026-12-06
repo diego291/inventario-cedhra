@@ -10,17 +10,18 @@ UI.rot.og = UI.rot.og || LS.get('rotOgG', {});
 const ROT_MAPA = { '11674-1501-0008': '11674-1599-0044', '11674-1501-0009': '11674-1599-0045', '11674-1501-0010': '11674-1599-0046' };
 const rotClean = s => String(s || '').replace(/^(🔒|↺)\s*/, '').replace(/\s*·\s*tenía etiqueta.*$/, '').trim();
 const rotId = c => String(c.row && c.row.id != null && c.row.id !== '' ? c.row.id : 'x' + (c.row && c.row.ROW));
-/** Cómo reconocer ese bien en el aula: serie y marca/modelo del registro (solo si el registro es de 1 bien; si son varios no identifica a ninguno). */
+/** Cómo reconocer ese bien en el aula: marca/modelo/serie del registro (la serie suelta solo si el registro es de 1 bien). */
 const rotIdent = c => {
-  const r = c.row; if (!r || r.L !== 1) return '';
+  const r = c.row; if (!r) return '';
   const e = String(r.E || '').trim(), p = String(r.P || '').trim(), ps = [];
-  if (e && !Motor.util.isCode(e) && !norm(p).includes(norm(e))) ps.push('S/N ' + e);
+  if (r.L === 1 && e && !Motor.util.isCode(e) && !norm(p).includes(norm(e))) ps.push('S/N ' + e);
   if (p) ps.push(p);
   return ps.join(' · ').slice(0, 90);
 };
 /** Arma el plan de una ubicación. Devuelve {groups, listos, pend:[{c, por}]}. */
 function rotPlanDe(u, cg) {
-  const fj = D.fij || {}, dec = D.dec || {}, G = new Map(), pend = [];
+  const fj = D.fij || {}, dec = D.dec || {}, G = new Map(), pend = [], nRow = new Map(), iRow = new Map();
+  u.L.forEach(c => { nRow.set(c.row, (nRow.get(c.row) || 0) + 1); iRow.set(c, nRow.get(c.row)); });   // «2 de 3» dentro del mismo registro
   u.L.forEach(c => {
     const dd = dec[c.__key] || {}, sob = c.R === 'NUEVO' && dd.d === 'codigo' && dd.n ? dd.n : '';
     let code = sob || ROT_MAPA[c.B] || c.B, por = '';
@@ -42,6 +43,8 @@ function rotPlanDe(u, cg) {
     g.c.push(code);
     if (a === 'cambiar' && ap) g.p[code] = ap.slice(0, 40);
     const idt = rotIdent(c); if (idt) (g.s = g.s || {})[code] = idt;
+    const fr = ((X.reg[rotId(c)] || {}).fotos || [])[0]; if (fr) (g.h = g.h || {})[code] = fr.id;
+    if (nRow.get(c.row) > 1) (g.n = g.n || {})[code] = iRow.get(c) + ' de ' + nRow.get(c.row);
     const ob = String((c.row && c.row.Q) || '').replace(/\s+/g, ' ').trim(); if (ob) (g.o = g.o || {})[code] = ob.slice(0, 120);
     if (!g.f) { const f = ((X.reg[rotId(c)] || {}).fotos || [])[0]; if (f) g.f = f.id; }
   });
@@ -50,6 +53,8 @@ function rotPlanDe(u, cg) {
   // la hoja admite ~48 000 caracteres por ubicación: si el detalle no cabe, se quita primero la observación y luego la serie
   if (JSON.stringify(groups).length > 46000) groups.forEach(g => { delete g.o; });
   if (JSON.stringify(groups).length > 46000) groups.forEach(g => { delete g.s; });
+  if (JSON.stringify(groups).length > 46000) groups.forEach(g => { delete g.h; });
+  if (JSON.stringify(groups).length > 46000) groups.forEach(g => { delete g.n; });
   return { groups, listos: groups.reduce((a, g) => a + g.c.length, 0), pend };
 }
 /** Bienes NUEVOS cuyo código en SIGES es otro (ROT_MAPA) y todavía sin decisión 'alias'. */
