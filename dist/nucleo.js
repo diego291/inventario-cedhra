@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.58.0';
+var NUCLEO_VERSION = '9.59.0';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -2638,6 +2638,7 @@ function api_g_rotPublicar(tok, ubics, reemplazarTodo) {
       nb += n; nu++;
     });
     if (reemplazarTodo) rows = rows.filter(function (r) { return keep[norm_(r[0])]; });
+    var rq = rotReqs_(), rqN = 0; ubics.forEach(function (x) { var nm = String((x && x.u) || '').trim().slice(0, 80); if (nm && rq[nm]) { delete rq[nm]; rqN++; } }); if (rqN) rotReqSet_(rq);   // los pedidos de «Actualizar aula» quedan atendidos
     gSheet_(GS.ROP); gWrite_(GS.ROP, rows, ['@', 'dd/mm/yyyy hh:mm', '@', '0', '@']);
     log_(u, 'Rotulado: publicar plan', '', nu + ' ubicación(es) · ' + nb + ' bienes', u.dev);
     return rotEstado_(u);
@@ -2846,6 +2847,18 @@ function api_g_rotAviso(tok, on, mail, probar) {
   log_(u, 'Rotulado: aviso por correo', '', (on ? 'activado' : 'desactivado') + (mail ? ' · ' + mail : ''), u.dev);
   return rotEstado_(u);
 }
+/** Pedidos de «Actualizar aula» desde Captura (solo en caché, duran 6 h): Gestión los ve cada ~15 s, republica esa aula y el pedido se borra al publicar. */
+var ROT_REQ = 'rot:req';
+function rotReqs_() { try { return JSON.parse(CacheService.getScriptCache().get(ROT_REQ) || '{}') || {}; } catch (e) { return {}; } }
+function rotReqSet_(o) { try { CacheService.getScriptCache().put(ROT_REQ, JSON.stringify(o), 21600); } catch (e) {} }
+function api_rot_pedirAct(tok, ubic) {
+  auth_(tok, 'Supervisor');
+  var f = rotPlanFila_(String(ubic || '').trim());
+  if (!f) throw valErr_('Esa ubicación no tiene plan de rotulado publicado.');
+  var o = rotReqs_(); o[str_(f.r[0])] = Date.now(); rotReqSet_(o);
+  return { ok: true, t: ms_(f.r[1]) };
+}
+function api_g_rotReqs(tok) { auth_(tok, 'Supervisor'); return { r: Object.keys(rotReqs_()) }; }
 function api_rot_estado(tok, conQuien) { var u = auth_(tok); return rotEstado_(u, conQuien === true); }
 /** Plan de una ubicación + avance de sus códigos. */
 function api_rot_ubic(tok, ubic) {

@@ -150,6 +150,20 @@ async function rotPublicar(nombres, b, auto) {
   finally { if (b) { b.disabled = false; b.textContent = t; } }
   if (!auto || MOD === 'rotulado') render();
 }
+/** «Actualizar aula» pedido desde Captura por un supervisor: se republica esa aula enseguida (sin comparar firma). */
+const ROTREQ = { busy: false, tried: {} };
+async function rotReqPoll() {
+  if (ROTREQ.busy || !D || !BASE || !R || !X || !X.hasBase || !ME || ME.lvl < 2) return;
+  ROTREQ.busy = true;
+  try {
+    const r = await api('api_g_rotReqs'), now = Date.now();
+    const L = (r.r || []).filter(n => !ROTREQ.tried[n] || now - ROTREQ.tried[n] > 60000);
+    if (!L.length) return;
+    L.forEach(n => { ROTREQ.tried[n] = now; });
+    await rotPublicar(L, null, true);
+  } catch (e) {}
+  ROTREQ.busy = false;
+}
 /** Correcciones automáticas: si una aula ya publicada cambió en Gestión (corrección, registro editado, código fijado…), se vuelve a publicar sola para que Captura › Rotular lo muestre. El avance no se toca. */
 const ROTAUTO = { busy: false, t: 0, err: 0 };
 async function rotAuto() {
@@ -218,6 +232,7 @@ INP.rtQ = debounce(el => { UI.rot.q = el.value; const p = el.selectionStart; ren
 let rotTk = 0;
 setInterval(async () => {
   if (!D || document.visibilityState !== 'visible' || ($('#app') && $('#app').hidden)) return;
+  rotReqPoll();
   if (MOD !== 'rotulado' && (++rotTk % 4)) return;   // dentro de Rotulado se actualiza cada 15 s; en otras pantallas, cada minuto (solo la insignia)
   try {
     const r = await api('api_rot_estado', MOD === 'rotulado'); if (!r || r.pend == null) return;

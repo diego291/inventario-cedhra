@@ -1413,15 +1413,35 @@ function rotRender(){
   if(!D){ box.innerHTML=`<div class="rt-top"><button class="btn" id="rotBack" type="button" style="min-height:36px">← Aulas</button><h2>${esc(ROT.u)}</h2></div><div class="empty">Cargando plan…</div>`; $('#rotBack').onclick=rotBack; return; }
   let tot=0,hh=0; D.groups.forEach(g=>{ const S=rotStats(g); tot+=g.c.length; hh+=S.hechos; });
   const ord=D.groups.map((g,i)=>({g,i,S:rotStats(g)})).sort((a,b)=>String(a.g.b).localeCompare(String(b.g.b),'es',{numeric:true})||String(a.g.c[0]).localeCompare(String(b.g.c[0]),'es',{numeric:true})||(a.i-b.i));   // familias de menor a mayor bloque/código
-  box.innerHTML=`<div class="rt-top"><button class="btn" id="rotBack" type="button" style="min-height:36px">← Aulas</button><h2>${esc(D.u)}</h2><span class="hint" style="margin-left:auto">${hh} de ${tot}</span></div>
+  box.innerHTML=`<div class="rt-top"><button class="btn" id="rotBack" type="button" style="min-height:36px">← Aulas</button><h2>${esc(D.u)}</h2>${(ME&&ME.lvl||1)>=2?'<button class="btn" id="rotAct" type="button" style="min-height:36px;margin-left:auto" title="Carga las correcciones hechas en Gestión a esta aula">🔄 Actualizar</button>':''}<span class="hint" style="${(ME&&ME.lvl||1)>=2?'':'margin-left:auto'}">${hh} de ${tot}</span></div>
     <div class="prog"><div style="width:${tot?Math.round(hh*100/tot):0}%"></div></div>
     <div class="hint" id="rotPendMsg"></div>
     ${rotRevBox(tot,hh)}
     ${rotFotoBox()}
     ${ord.map(({g,S})=>rotGroup(g,S)).join('')}`;
-  $('#rotBack').onclick=rotBack;
+  $('#rotBack').onclick=rotBack; if($('#rotAct')) $('#rotAct').onclick=rotActualizar;
   box.addEventListener('toggle',rotToggle,true); box.onclick=rotClick; box.onchange=e=>{ const i=e.target.closest('[data-rotfoto]'); if(i) rotFotoInput(i); };
   rotPendMsg();
+}
+/** Supervisor/admin: pide a Gestión que republique esta aula con las correcciones y espera el plan nuevo (Gestión debe estar abierta en algún equipo). */
+async function rotActualizar(){
+  const u=ROT.u; if(!u||ROT.upd) return;
+  if(!online){ toast('Sin señal: no se puede actualizar ahora.'); return; }
+  const lbl=t=>{ const b=$('#rotAct'); if(b){ b.textContent=t; b.disabled=t!=='🔄 Actualizar'; } };
+  ROT.upd=true; lbl('Pidiendo…');
+  const t0=(ROT.data&&ROT.data.t)||0;
+  try{
+    await rawRunT(20000,'api_rot_pedirAct',TOKEN,u);
+    for(let i=1;i<=30;i++){
+      lbl('Actualizando… '+(i*3)+' s');
+      await new Promise(r=>setTimeout(r,3000));
+      if(ROT.u!==u) return;
+      const d=await rawRunT(20000,'api_rot_ubic',TOKEN,u);
+      if(d.t!==t0){ ROT.data=d; toast('✓ Aula actualizada con las últimas correcciones'); rotRender(); return; }
+    }
+    toast('Gestión no respondió. Debe estar abierta en algún equipo (computadora o celular) para cargar la corrección; ábrala y toque Actualizar otra vez.');
+  }catch(e){ toast(errMsg(e)); }
+  finally{ ROT.upd=false; lbl('🔄 Actualizar'); }
 }
 function rotBack(){ ROT.u=''; ROT.data=null; ROT.est=null; rotRender(); rotLoad(); }
 function rotGroup(g,S){
