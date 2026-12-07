@@ -70,6 +70,7 @@ MODS.asigubic = {
         <div class="row"><button class="btn sm pri" type="button" data-act="auPdf">📄 PDF de esta ubicación</button><button class="btn sm" type="button" data-act="auCsv" data-u="${esc(cur.u)}">⬇ CSV</button></div></div>
       <div class="row" style="margin:6px 0;align-items:center"><span class="hint">🔒 Fijados ${fmtN(cur.fijos)} de ${fmtN(cur.fijos + cur.sinfij + cur.rotos)}${cur.rotos ? ` · <b style="color:#C62828">${cur.rotos} ya no aplican</b>` : ''}</span>
         <button class="btn sm" type="button" data-act="auFijar" data-u="${esc(cur.u)}">🔒 Fijar esta ubicación</button><button class="btn sm" type="button" data-act="auLiberar" data-u="${esc(cur.u)}">🔓 Liberar</button></div>
+      <div class="row" style="margin:0 0 6px;align-items:center;gap:6px;flex-wrap:wrap"><span class="hint">Liberar solo un código fijado (el bien recalcula su código; los demás no cambian):</span><input id="auLibC" class="mono" style="width:190px" placeholder="11674-1231-0007" autocomplete="off"><button class="btn sm" type="button" data-act="auLibUno">🔓 Liberar este código</button></div>
       <p style="margin:8px 0">Bienes contados <b>${fmtN(cur.n)}</b> = Conservan <b>${fmtN(cur.con)}</b> + Reciclan <b>${fmtN(cur.rec)}</b> + Nuevos <b>${fmtN(cur.nue)}</b> · Registrado en conteo <b>${fmtN(cur.reg)}</b> ${cur.cuadra ? '<b style="color:#2E7D32">✓ cuadra</b>' : '<b style="color:#C62828">✗ no cuadra (' + (cur.n - cur.reg > 0 ? '+' : '') + (cur.n - cur.reg) + ')</b>'}${cur.malo ? ` · ${cur.malo} en mal estado` : ''}${cur.dup ? ` · <b style="color:#C62828">${cur.dup} código repetido</b>` : ''}${cur.sin ? ` · <b style="color:#C62828">${cur.sin} sin código</b>` : ''}${cur.conf ? ` · <b style="color:#C62828">${cur.conf} con código en descargo/eliminar</b>` : ''}</p>
       ${auProb(cur)}
       <div class="tw"><table class="t"><thead><tr><th>Bloque</th><th>Familia</th><th class="n">Cant.</th><th>Códigos que lleva</th></tr></thead><tbody>${auFamTable(cur)}</tbody></table></div></div>`;
@@ -138,6 +139,13 @@ Object.assign(ACT, {
     if (!list.length) return toast('No hay códigos pendientes de fijar');
     if (list.length > 25 && !confirm(`Fijar ${fmtN(list.length)} códigos? Cada bien conservará su código aunque cambie el conteo.`)) return;
     auFijarSave('api_g_fijar', list, `${fmtN(list.length)} códigos fijados 🔒`);
+  },
+  auLibUno: () => {
+    const el = $('#auLibC'), q = String((el && el.value) || '').trim().toUpperCase(); if (!/^\d{5}-\d{4}-\d{4}$/.test(q)) return toast('Escriba el código completo, por ejemplo 11674-1231-0007', true);
+    const keys = Object.keys(D.fij || {}).filter(k => { const v = D.fij[k], c = String((v && v.c) || v || '').toUpperCase(); return c === q; });
+    if (!keys.length) return toast('Ese código no está fijado a ningún bien', true);
+    if (!confirm(`Liberar el código ${q}? El bien que lo tiene fijado recalculará su código. Los demás códigos fijados no cambian.`)) return;
+    auFijarSave('api_g_fijarQuitar', keys, 'Código ' + q + ' liberado 🔓');
   },
   auLiberar: b => {
     const us = b.dataset.u ? auData().filter(u => u.u === b.dataset.u) : null;
