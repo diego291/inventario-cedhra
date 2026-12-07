@@ -773,9 +773,14 @@ const CORR={busy:false,max:null,ult:null};
 const corrQ=k=>{ const e=$('#modalBody [data-ci="'+k+'"]'); return e?e.value:''; };
 const corrP=x=>parseInt(String(x||'').replace(/\D/g,''),10)||0, corrPad=n=>String(n).padStart(4,'0');
 /* Del / Cantidad / Al coherentes: Al = Del + Cantidad − 1 (con 1 queda igual); si escribe Al se recalcula la cantidad. */
+/* Familias del catálogo que coinciden con lo escrito (código o cualquier palabra del nombre). */
+const corrFams=q=>{ const t=norm(q).split(' ').filter(Boolean); return t.length?CATL.filter(x=>t.every(w=>x.k.includes(w))):[]; };
+const corrBlk=q=>{ q=String(q||'').trim(); const m=q.match(/^\d{4}/); if(m) return m[0]; const r=corrFams(q); return r.length===1?r[0].c:''; };
+function corrFamUi(q){ const el=$('#corrFam'); if(!el) return; q=String(q||'').trim(); const m=(!q||/^\d{4}/.test(q))?[]:corrFams(q);
+  el.innerHTML=m.slice(0,8).map(x=>`<button type="button" class="btn sm" data-corr="fam" data-c="${esc(x.c)}">${esc(x.c)} · ${esc(x.d)}</button>`).join('')+(m.length>8?`<span class="hint">+${m.length-8} más: siga escribiendo</span>`:''); }
 function corrSync(k,auto){
   const g=x=>$('#modalBody [data-ci="'+x+'"]'), F=g('f'), Dd=g('d'), H=g('h'), Q=g('q'); if(!F||!Dd||!H||!Q) return;
-  if(k==='f'){ const blk=(F.value.trim().match(/^\d{4}/)||[''])[0]; if(blk!==CORR.sb){ CORR.sb=blk; if(CORR.dAuto){ Dd.value=''; H.value=''; } } }
+  if(k==='f'){ const blk=corrBlk(F.value); if(blk!==CORR.sb){ CORR.sb=blk; if(CORR.dAuto){ Dd.value=''; H.value=''; } } }
   else if(k==='d'&&!auto) CORR.dAuto=false;
   const d=corrP(Dd.value), q=corrP(Q.value)||1;
   if(k==='h'){ const h=corrP(H.value); if(h&&d&&h>=d) Q.value=h-d+1; else if(!H.value) Q.value=1; }
@@ -783,10 +788,11 @@ function corrSync(k,auto){
 }
 function corrCalc(){
   const st=$('#corrSt'), btn=$('#corrBtn'); if(!st||!btn) return null;
-  const f=corrQ('f').trim(), d=parseInt(corrQ('d').replace(/\D/g,''),10), h=parseInt(corrQ('h').replace(/\D/g,''),10)||d, blk=(f.match(/^\d{4}/)||[''])[0];
+  const f=corrQ('f').trim(), d=parseInt(corrQ('d').replace(/\D/g,''),10), h=parseInt(corrQ('h').replace(/\D/g,''),10)||d, blk=corrBlk(f);
+  corrFamUi(f);
   const mal=t=>{ st.innerHTML=`<span style="color:var(--bad)">${t}</span>`; btn.disabled=true; return null; };
   if(blk!==CORR.blk){ CORR.blk=blk; CORR.max=null; $('#corrInfo').textContent=''; if(blk&&CAT.has(blk)) corrMax(blk); }
-  if(!blk||!CAT.has(blk)) return mal('Escriba una familia del catálogo (por ejemplo 1165).');
+  if(!blk||!CAT.has(blk)){ const fm=f&&!/^\d/.test(f)?corrFams(f):null; return mal(!f?'Escriba la familia: el código (1165) o parte del nombre (silla).':fm&&fm.length>1?'Hay varias familias parecidas: toque una de la lista.':fm?'No encontré esa familia. Pruebe con otra palabra del nombre.':'Esa familia no está en el catálogo.'); }
   if(!d) return mal('Escriba el correlativo inicial (o toque “Usar el último disponible”).');
   const n=h-d+1;
   if(d<1||h>9999) return mal('Los correlativos van de 0001 a 9999.');
@@ -808,7 +814,8 @@ function corrOpen(){
   $('#modalBody').innerHTML=`<div class="sec-h"><h2>🛠 Correcciones</h2><span class="spacer"></span><button type="button" class="btn ghost sm" data-close>Cerrar</button></div>
     <p class="hint">Agrega bienes que faltaron en <b>${esc(u)}</b> y usted elige los códigos (de qué correlativo a cuál). No cambia los registros existentes: crea uno nuevo con los códigos fijados. Luego créelos en SIGES.</p>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-      <label class="f" style="grid-column:1/-1"><span>Familia (bloque de 4 dígitos)</span><input data-ci="f" list="corrDl" inputmode="numeric" placeholder="Ej.: 1165" autocomplete="off"><datalist id="corrDl">${CATL.map(x=>`<option value="${esc(x.c)}">${esc(x.d)}</option>`).join('')}</datalist></label>
+      <label class="f" style="grid-column:1/-1"><span>Familia (escriba el nombre o el código)</span><input data-ci="f" placeholder="Ej.: silla, pizarra, 1165" autocomplete="off"></label>
+      <div id="corrFam" style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div>
       <label class="f"><span>Del correlativo</span><input data-ci="d" inputmode="numeric" maxlength="4" placeholder="0408" autocomplete="off"></label>
       <label class="f"><span>Cantidad de bienes</span><input data-ci="q" inputmode="numeric" maxlength="3" value="1" autocomplete="off"></label>
       <label class="f"><span>Al correlativo (se calcula solo)</span><input data-ci="h" inputmode="numeric" maxlength="4" placeholder="igual al inicial" autocomplete="off"></label>
@@ -839,6 +846,7 @@ async function corrGuardar(){
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-corr]'); if(!b) return; const a=b.dataset.corr;
   if(a==='open') corrOpen();
+  else if(a==='fam'){ const F=$('#modalBody [data-ci="f"]'), x=CAT.get(b.dataset.c); if(!F) return; F.value=b.dataset.c+' · '+(x?x.d:''); corrSync('f'); corrCalc(); }
   else if(a==='sug'){ if(!CORR.blk){ toast('Primero escriba la familia.'); return; } if(CORR.max==null){ toast('Consultando el último correlativo… intente de nuevo.'); return; } const d=$('#modalBody [data-ci="d"]'); d.value=String(CORR.max+1).padStart(4,'0'); CORR.dAuto=true; corrSync('d',true); corrCalc(); }
   else if(a==='ok') corrGuardar();
   else if(a==='copy'){ (navigator.clipboard?navigator.clipboard.writeText(CORR.ult.codes.join('\n')):Promise.reject()).then(()=>toast('Códigos copiados'),()=>toast('No se pudo copiar. Use Descargar CSV.')); }

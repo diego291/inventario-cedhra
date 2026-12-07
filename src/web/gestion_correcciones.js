@@ -18,7 +18,16 @@ function corrMax(blk) {
   corrUsados(blk).forEach((_, c) => ver(c)); (R.cod || []).forEach(c => ver(c.B));
   return mx;
 }
-const corrBlk = v => { v = String(v || '').trim(); const m = v.match(/^\d{4}/); if (m) return m[0]; const q = norm(v); const h = (BASE.cat || []).filter(x => x.c && x.usar !== 'No' && norm(corrNom(x.c)) === q)[0]; return h ? h.c : ''; };
+/** Familias del catálogo que coinciden con lo escrito (código o cualquier palabra del nombre). */
+function corrFams(q) {
+  const t = norm(q).split(' ').filter(Boolean); if (!t.length) return [];
+  return (BASE.cat || []).filter(x => { if (!x.c || x.usar === 'No') return false; const k = norm(x.c + ' ' + corrNom(x.c)); return t.every(w => k.includes(w)); });
+}
+const corrBlk = v => { v = String(v || '').trim(); const m = v.match(/^\d{4}/); if (m) return m[0]; const r = corrFams(v); return r.length === 1 ? r[0].c : ''; };
+function corrFamUi(q) {
+  const el = $('#corrFam'); if (!el) return; q = String(q || '').trim(); const m = (!q || /^\d{4}/.test(q)) ? [] : corrFams(q);
+  el.innerHTML = m.slice(0, 8).map(x => `<button type="button" class="btn" data-act="corrFam" data-c="${esc(x.c)}">${esc(x.c)} · ${esc(corrNom(x.c))}</button>`).join('') + (m.length > 8 ? `<span class="hint">+${m.length - 8} más: siga escribiendo</span>` : '');
+}
 function corrLee() {
   const g = k => { const e = $('#modal [data-corr="' + k + '"]'); return e ? e.value : ''; };
   return { u: g('u'), f: g('f'), q: g('q'), d: g('d').replace(/\D/g, ''), h: g('h').replace(/\D/g, ''), cal: g('c') || 'b', nota: g('n') };
@@ -37,11 +46,12 @@ function corrSync(k, auto) {
 }
 function corrCalc() {
   const v = corrLee(), st = $('#corrSt'), btn = $('#corrBtn'); if (!st || !btn) return null;
+  corrFamUi(v.f);
   const blk = corrBlk(v.f), mal = t => { st.innerHTML = `<span style="color:var(--bad)">${t}</span>`; btn.disabled = true; return null; };
   const info = blk ? `Último correlativo de <b>${blk}</b>${corrNom(blk) ? ' (' + esc(corrNom(blk)) + ')' : ''}: <b class="mono">${String(corrMax(blk)).padStart(4, '0')}</b> · siguiente libre: <b class="mono">${String(corrMax(blk) + 1).padStart(4, '0')}</b>` : '';
   $('#corrInfo').innerHTML = info;
   if (!v.u) return mal('Elija la ubicación.');
-  if (!blk || !(BASE.cat || []).some(x => x.c === blk)) return mal('Escriba una familia del catálogo (por ejemplo 1165).');
+  if (!blk || !(BASE.cat || []).some(x => x.c === blk)) { const fm = v.f.trim() && !/^\d/.test(v.f.trim()) ? corrFams(v.f) : null; return mal(!v.f.trim() ? 'Escriba la familia: el código (1165) o parte del nombre (silla).' : fm && fm.length > 1 ? 'Hay varias familias parecidas: toque una de la lista.' : fm ? 'No encontré esa familia. Pruebe con otra palabra del nombre.' : 'Esa familia no está en el catálogo.'); }
   if (!v.d) return mal('Escriba el correlativo inicial (o use “Usar el último disponible”).');
   const d = parseInt(v.d, 10), h = v.h ? parseInt(v.h, 10) : d, n = h - d + 1;
   if (d < 1 || h > 9999) return mal('Los correlativos van de 0001 a 9999.');
@@ -56,12 +66,12 @@ function corrCalc() {
 }
 function corrHtml() {
   const locs = (X.act || D.locs || []).map(l => l.n).sort((a, b) => a.localeCompare(b, 'es', { numeric: true })), u = UI.conteo.u || '';
-  const cats = (BASE.cat || []).filter(x => x.c && x.usar !== 'No');
   return `<h2>🛠 Correcciones del conteo</h2>
     <p class="hint">Agregue bienes que faltaron en una ubicación y elija usted los códigos (de qué correlativo a cuál). No cambia el registro original: crea uno nuevo y deja los códigos <b>fijados</b>. Después aparecen como NUEVO en Cargo masivo SIGES para cargarlos.</p>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <label class="field" style="grid-column:1/-1"><span>Ubicación</span><select data-corr="u"><option value="">Elegir…</option>${locs.map(n => `<option${n === u ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
-      <label class="field" style="grid-column:1/-1"><span>Familia (bloque o nombre)</span><input data-corr="f" list="corrDl" placeholder="Ej.: 1165" autocomplete="off"><datalist id="corrDl">${cats.map(x => `<option value="${esc(x.c)}">${esc(corrNom(x.c))}</option>`).join('')}</datalist></label>
+      <label class="field" style="grid-column:1/-1"><span>Familia (escriba el nombre o el código)</span><input data-corr="f" placeholder="Ej.: silla, pizarra, 1165" autocomplete="off"></label>
+      <div id="corrFam" style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div>
       <label class="field"><span>Del correlativo</span><input data-corr="d" inputmode="numeric" maxlength="4" placeholder="0408" autocomplete="off"></label>
       <label class="field"><span>Cantidad de bienes</span><input data-corr="q" inputmode="numeric" maxlength="3" value="1" autocomplete="off"></label>
       <label class="field"><span>Al correlativo (se calcula solo)</span><input data-corr="h" inputmode="numeric" maxlength="4" placeholder="igual al inicial" autocomplete="off"></label>
@@ -78,6 +88,7 @@ Object.assign(ACT, {
     $$('#modal [data-corr]').forEach(el => { const f = () => { corrSync(el.dataset.corr); corrCalc(); }; el.addEventListener('input', f); el.addEventListener('change', f); });
     corrCalc();
   },
+  corrFam: b => { const F = $('#modal [data-corr="f"]'); if (!F) return; F.value = b.dataset.c + ' · ' + corrNom(b.dataset.c); corrSync('f'); corrCalc(); },
   corrSug: () => {
     const v = corrLee(), blk = corrBlk(v.f); if (!blk) { toast('Primero elija la familia.', true); return; }
     const d = $('#modal [data-corr="d"]'); d.value = String(corrMax(blk) + 1).padStart(4, '0'); CORR.dAuto = true; corrSync('d', true); d.focus(); corrCalc();
