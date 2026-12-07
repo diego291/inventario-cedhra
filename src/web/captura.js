@@ -771,13 +771,23 @@ function renderLocInfo(){
 /* ---------- Correcciones (supervisor/admin): agregar bienes que faltaron con un rango de correlativos ---------- */
 const CORR={busy:false,max:null,ult:null};
 const corrQ=k=>{ const e=$('#modalBody [data-ci="'+k+'"]'); return e?e.value:''; };
+const corrP=x=>parseInt(String(x||'').replace(/\D/g,''),10)||0, corrPad=n=>String(n).padStart(4,'0');
+/* Del / Cantidad / Al coherentes: Al = Del + Cantidad − 1 (con 1 queda igual); si escribe Al se recalcula la cantidad. */
+function corrSync(k,auto){
+  const g=x=>$('#modalBody [data-ci="'+x+'"]'), F=g('f'), Dd=g('d'), H=g('h'), Q=g('q'); if(!F||!Dd||!H||!Q) return;
+  if(k==='f'){ const blk=(F.value.trim().match(/^\d{4}/)||[''])[0]; if(blk!==CORR.sb){ CORR.sb=blk; if(CORR.dAuto){ Dd.value=''; H.value=''; } } }
+  else if(k==='d'&&!auto) CORR.dAuto=false;
+  const d=corrP(Dd.value), q=corrP(Q.value)||1;
+  if(k==='h'){ const h=corrP(H.value); if(h&&d&&h>=d) Q.value=h-d+1; else if(!H.value) Q.value=1; }
+  else if(k==='d'||k==='q'||k==='f') H.value=d?corrPad(d+q-1):'';
+}
 function corrCalc(){
   const st=$('#corrSt'), btn=$('#corrBtn'); if(!st||!btn) return null;
-  const f=corrQ('f').trim(), d=parseInt(corrQ('d').replace(/\D/g,''),10), h=parseInt(corrQ('h').replace(/\D/g,''),10), blk=(f.match(/^\d{4}/)||[''])[0];
+  const f=corrQ('f').trim(), d=parseInt(corrQ('d').replace(/\D/g,''),10), h=parseInt(corrQ('h').replace(/\D/g,''),10)||d, blk=(f.match(/^\d{4}/)||[''])[0];
   const mal=t=>{ st.innerHTML=`<span style="color:var(--bad)">${t}</span>`; btn.disabled=true; return null; };
   if(blk!==CORR.blk){ CORR.blk=blk; CORR.max=null; $('#corrInfo').textContent=''; if(blk&&CAT.has(blk)) corrMax(blk); }
   if(!blk||!CAT.has(blk)) return mal('Escriba una familia del catálogo (por ejemplo 1165).');
-  if(!d||!h) return mal('Escriba desde qué correlativo hasta cuál.');
+  if(!d) return mal('Escriba el correlativo inicial (o toque “Usar el último disponible”).');
   const n=h-d+1;
   if(d<1||h>9999) return mal('Los correlativos van de 0001 a 9999.');
   if(n<1) return mal('El correlativo final no puede ser menor que el inicial.');
@@ -789,24 +799,25 @@ function corrCalc(){
   return {blk,n,codes};
 }
 async function corrMax(blk){
-  try{ const r=await rawRunT(20000,'api_g_corrMax',TOKEN,blk); if(CORR.blk!==blk) return; CORR.max=r.max; const i=$('#corrInfo'); if(i) i.innerHTML=`Último correlativo conocido de <b>${blk}</b>: <b class="mono">${String(r.max).padStart(4,'0')}</b> · siguiente: <b class="mono">${String(r.max+1).padStart(4,'0')}</b>. <small>(No incluye los que el Excel calcula para registros sin etiqueta; revíselo en Gestión › Conteo.)</small>`; }
+  try{ const r=await rawRunT(20000,'api_g_corrMax',TOKEN,blk); if(CORR.blk!==blk) return; CORR.max=r.max; const Dd=$('#modalBody [data-ci="d"]'); if(Dd&&(!corrP(Dd.value)||CORR.dAuto)){ Dd.value=corrPad(r.max+1); CORR.dAuto=true; corrSync('d',true); corrCalc(); } const i=$('#corrInfo'); if(i) i.innerHTML=`Último correlativo conocido de <b>${blk}</b>: <b class="mono">${String(r.max).padStart(4,'0')}</b> · siguiente: <b class="mono">${String(r.max+1).padStart(4,'0')}</b>. <small>(No incluye los que el Excel calcula para registros sin etiqueta; revíselo en Gestión › Conteo.)</small>`; }
   catch(e){ const i=$('#corrInfo'); if(i&&CORR.blk===blk) i.textContent='No se pudo consultar el último correlativo ('+errMsg(e)+').'; }
 }
 function corrOpen(){
   const u=curUbic(); if(!u) return;
-  CORR.blk=''; CORR.max=null;
+  CORR.blk=''; CORR.max=null; CORR.sb=''; CORR.dAuto=false;
   $('#modalBody').innerHTML=`<div class="sec-h"><h2>🛠 Correcciones</h2><span class="spacer"></span><button type="button" class="btn ghost sm" data-close>Cerrar</button></div>
     <p class="hint">Agrega bienes que faltaron en <b>${esc(u)}</b> y usted elige los códigos (de qué correlativo a cuál). No cambia los registros existentes: crea uno nuevo con los códigos fijados. Luego créelos en SIGES.</p>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <label class="f" style="grid-column:1/-1"><span>Familia (bloque de 4 dígitos)</span><input data-ci="f" list="corrDl" inputmode="numeric" placeholder="Ej.: 1165" autocomplete="off"><datalist id="corrDl">${CATL.map(x=>`<option value="${esc(x.c)}">${esc(x.d)}</option>`).join('')}</datalist></label>
       <label class="f"><span>Del correlativo</span><input data-ci="d" inputmode="numeric" maxlength="4" placeholder="0408" autocomplete="off"></label>
-      <label class="f"><span>Al correlativo</span><input data-ci="h" inputmode="numeric" maxlength="4" placeholder="0417" autocomplete="off"></label>
+      <label class="f"><span>Cantidad de bienes</span><input data-ci="q" inputmode="numeric" maxlength="3" value="1" autocomplete="off"></label>
+      <label class="f"><span>Al correlativo (se calcula solo)</span><input data-ci="h" inputmode="numeric" maxlength="4" placeholder="igual al inicial" autocomplete="off"></label>
       <label class="f"><span>Estado</span><select data-ci="c"><option value="b">Bueno</option><option value="r">Regular</option></select></label>
-      <label class="f"><span>Nota (opcional)</span><input data-ci="n" maxlength="200" placeholder="Ej.: faltaron por contar"></label>
+      <label class="f" style="grid-column:1/-1"><span>Nota (opcional)</span><input data-ci="n" maxlength="200" placeholder="Ej.: faltaron por contar"></label>
     </div>
     <div class="hint" id="corrInfo" style="margin-top:8px"></div>
     <div id="corrSt" style="margin:8px 0;min-height:22px"></div>
-    <div class="row"><button type="button" class="btn" data-corr="sug">Usar el siguiente libre</button><button type="button" class="btn primary" id="corrBtn" data-corr="ok" disabled>Agregar y fijar códigos</button></div>`;
+    <div class="row"><button type="button" class="btn" data-corr="sug">Usar el último disponible</button><button type="button" class="btn primary" id="corrBtn" data-corr="ok" disabled>Agregar y fijar códigos</button></div>`;
   $('#modal').hidden=false; $('#modalBody').scrollTop=0; corrCalc();
 }
 async function corrGuardar(){
@@ -828,14 +839,14 @@ async function corrGuardar(){
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-corr]'); if(!b) return; const a=b.dataset.corr;
   if(a==='open') corrOpen();
-  else if(a==='sug'){ if(!CORR.blk){ toast('Primero escriba la familia.'); return; } if(CORR.max==null){ toast('Consultando el último correlativo… intente de nuevo.'); return; } const d=$('#modalBody [data-ci="d"]'); d.value=String(CORR.max+1).padStart(4,'0'); corrCalc(); }
+  else if(a==='sug'){ if(!CORR.blk){ toast('Primero escriba la familia.'); return; } if(CORR.max==null){ toast('Consultando el último correlativo… intente de nuevo.'); return; } const d=$('#modalBody [data-ci="d"]'); d.value=String(CORR.max+1).padStart(4,'0'); CORR.dAuto=true; corrSync('d',true); corrCalc(); }
   else if(a==='ok') corrGuardar();
   else if(a==='copy'){ (navigator.clipboard?navigator.clipboard.writeText(CORR.ult.codes.join('\n')):Promise.reject()).then(()=>toast('Códigos copiados'),()=>toast('No se pudo copiar. Use Descargar CSV.')); }
   else if(a==='csv'){ const q=s=>'"'+String(s).replace(/"/g,'""')+'"', u=CORR.ult, rows=[['Código','Descripción','Ubicación']].concat(u.codes.map(c=>[c,u.d,u.u]));
     const x=document.createElement('a'); x.href=URL.createObjectURL(new Blob(['﻿'+rows.map(r=>r.map(q).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'})); x.download='correccion_'+u.blk+'_'+u.codes[0].slice(-4)+'-'+u.codes[u.codes.length-1].slice(-4)+'.csv'; x.click(); setTimeout(()=>URL.revokeObjectURL(x.href),4000); }
 });
-document.addEventListener('input',e=>{ if(e.target.closest('#modalBody [data-ci]')) corrCalc(); });
-document.addEventListener('change',e=>{ if(e.target.closest('#modalBody [data-ci]')) corrCalc(); });
+document.addEventListener('input',e=>{ if(e.target.closest('#modalBody [data-ci]')){ corrSync(e.target.dataset.ci); corrCalc(); } });
+document.addEventListener('change',e=>{ if(e.target.closest('#modalBody [data-ci]')){ corrSync(e.target.dataset.ci); corrCalc(); } });
 document.addEventListener('click',e=>{ const t=e.target.closest('.rt-th'); if(!t) return; e.preventDefault();
   $('#modalBody').innerHTML=`<div class="sec-h"><h2>Foto</h2><span class="spacer"></span><button type="button" class="btn ghost sm" data-close>Cerrar</button></div>${imgTag(t.dataset.big,'',1200,'')}`; $('#modal').hidden=false; });
 /* ---------- lista de registros ---------- */

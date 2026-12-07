@@ -21,7 +21,19 @@ function corrMax(blk) {
 const corrBlk = v => { v = String(v || '').trim(); const m = v.match(/^\d{4}/); if (m) return m[0]; const q = norm(v); const h = (BASE.cat || []).filter(x => x.c && x.usar !== 'No' && norm(corrNom(x.c)) === q)[0]; return h ? h.c : ''; };
 function corrLee() {
   const g = k => { const e = $('#modal [data-corr="' + k + '"]'); return e ? e.value : ''; };
-  return { u: g('u'), f: g('f'), d: g('d').replace(/\D/g, ''), h: g('h').replace(/\D/g, ''), cal: g('c') || 'b', nota: g('n') };
+  return { u: g('u'), f: g('f'), q: g('q'), d: g('d').replace(/\D/g, ''), h: g('h').replace(/\D/g, ''), cal: g('c') || 'b', nota: g('n') };
+}
+const corrP = x => parseInt(String(x || '').replace(/\D/g, ''), 10) || 0, corrPad = n => String(n).padStart(4, '0');
+/** Mantiene Del / Cantidad / Al coherentes: Al = Del + Cantidad − 1 (si es 1, queda igual al inicial); si escribe Al, recalcula la cantidad. Al elegir la familia rellena Del con el siguiente libre. */
+function corrSync(k, auto) {
+  const g = x => $('#modal [data-corr="' + x + '"]'), F = g('f'), Dd = g('d'), H = g('h'), Q = g('q'); if (!F || !Dd || !H || !Q) return;
+  if (k === 'f') {
+    const blk = corrBlk(F.value), ok = blk && (BASE.cat || []).some(x => x.c === blk);
+    if (blk !== CORR.sb) { CORR.sb = blk; if (ok && (!corrP(Dd.value) || CORR.dAuto)) { Dd.value = corrPad(corrMax(blk) + 1); CORR.dAuto = true; k = 'd'; } else if (!ok && CORR.dAuto) { Dd.value = ''; H.value = ''; } }
+  } else if (k === 'd' && !auto) CORR.dAuto = false;
+  const d = corrP(Dd.value), q = corrP(Q.value) || 1;
+  if (k === 'h') { const h = corrP(H.value); if (h && d && h >= d) Q.value = h - d + 1; else if (!H.value) Q.value = 1; }
+  else if (k === 'd' || k === 'q' || k === 'f') H.value = d ? corrPad(d + q - 1) : '';
 }
 function corrCalc() {
   const v = corrLee(), st = $('#corrSt'), btn = $('#corrBtn'); if (!st || !btn) return null;
@@ -30,8 +42,8 @@ function corrCalc() {
   $('#corrInfo').innerHTML = info;
   if (!v.u) return mal('Elija la ubicación.');
   if (!blk || !(BASE.cat || []).some(x => x.c === blk)) return mal('Escriba una familia del catálogo (por ejemplo 1165).');
-  if (!v.d || !v.h) return mal('Escriba desde qué correlativo hasta cuál.');
-  const d = parseInt(v.d, 10), h = parseInt(v.h, 10), n = h - d + 1;
+  if (!v.d) return mal('Escriba el correlativo inicial (o use “Usar el último disponible”).');
+  const d = parseInt(v.d, 10), h = v.h ? parseInt(v.h, 10) : d, n = h - d + 1;
   if (d < 1 || h > 9999) return mal('Los correlativos van de 0001 a 9999.');
   if (n < 1) return mal('El correlativo final no puede ser menor que el inicial.');
   if (n > 500) return mal('Máximo 500 bienes por corrección.');
@@ -51,23 +63,24 @@ function corrHtml() {
       <label class="field" style="grid-column:1/-1"><span>Ubicación</span><select data-corr="u"><option value="">Elegir…</option>${locs.map(n => `<option${n === u ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
       <label class="field" style="grid-column:1/-1"><span>Familia (bloque o nombre)</span><input data-corr="f" list="corrDl" placeholder="Ej.: 1165" autocomplete="off"><datalist id="corrDl">${cats.map(x => `<option value="${esc(x.c)}">${esc(corrNom(x.c))}</option>`).join('')}</datalist></label>
       <label class="field"><span>Del correlativo</span><input data-corr="d" inputmode="numeric" maxlength="4" placeholder="0408" autocomplete="off"></label>
-      <label class="field"><span>Al correlativo</span><input data-corr="h" inputmode="numeric" maxlength="4" placeholder="0417" autocomplete="off"></label>
+      <label class="field"><span>Cantidad de bienes</span><input data-corr="q" inputmode="numeric" maxlength="3" value="1" autocomplete="off"></label>
+      <label class="field"><span>Al correlativo (se calcula solo)</span><input data-corr="h" inputmode="numeric" maxlength="4" placeholder="igual al inicial" autocomplete="off"></label>
       <label class="field"><span>Estado de los bienes</span><select data-corr="c"><option value="b">Bueno</option><option value="r">Regular</option></select></label>
-      <label class="field"><span>Nota (opcional)</span><input data-corr="n" maxlength="200" placeholder="Ej.: faltaron por contar"></label>
+      <label class="field" style="grid-column:1/-1"><span>Nota (opcional)</span><input data-corr="n" maxlength="200" placeholder="Ej.: faltaron por contar"></label>
     </div>
     <div class="hint" id="corrInfo" style="margin-top:8px"></div>
     <div id="corrSt" style="margin:8px 0;min-height:22px"></div>
-    <div class="acts"><button class="btn" data-close type="button">Cancelar</button><button class="btn" type="button" data-act="corrSug" title="Rellena Del correlativo con el siguiente libre de la familia">Usar el siguiente libre</button><button class="btn pri" id="corrBtn" type="button" data-act="corrOk" disabled>Agregar y fijar códigos</button></div>`;
+    <div class="acts"><button class="btn" data-close type="button">Cancelar</button><button class="btn" type="button" data-act="corrSug" title="Rellena Del correlativo con el último disponible (el siguiente libre) de la familia">Usar el último disponible</button><button class="btn pri" id="corrBtn" type="button" data-act="corrOk" disabled>Agregar y fijar códigos</button></div>`;
 }
 Object.assign(ACT, {
   corrModal: () => {
-    modal(corrHtml());
-    $$('#modal [data-corr]').forEach(el => { el.addEventListener('input', corrCalc); el.addEventListener('change', corrCalc); });
+    CORR.sb = ''; CORR.dAuto = false; modal(corrHtml());
+    $$('#modal [data-corr]').forEach(el => { const f = () => { corrSync(el.dataset.corr); corrCalc(); }; el.addEventListener('input', f); el.addEventListener('change', f); });
     corrCalc();
   },
   corrSug: () => {
     const v = corrLee(), blk = corrBlk(v.f); if (!blk) { toast('Primero elija la familia.', true); return; }
-    const d = $('#modal [data-corr="d"]'); d.value = String(corrMax(blk) + 1).padStart(4, '0'); d.focus(); corrCalc();
+    const d = $('#modal [data-corr="d"]'); d.value = String(corrMax(blk) + 1).padStart(4, '0'); CORR.dAuto = true; corrSync('d', true); d.focus(); corrCalc();
   },
   corrOk: async () => {
     const r = corrCalc(); if (!r || CORR.busy) return;
