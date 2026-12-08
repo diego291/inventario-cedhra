@@ -1,5 +1,5 @@
 /* NÚCLEO DEL SISTEMA DE INVENTARIO · generado por build.py — no editar aquí, editar src/ */
-var NUCLEO_VERSION = '9.65.0';
+var NUCLEO_VERSION = '9.66.0';
 /**
  * CONTEO FÍSICO 2026 · App de captura en Google Sheets + Drive (versión con control de acceso y referencias)
  * Pegue este archivo como Code.gs en Extensiones > Apps Script. El archivo HTML se llama Index.
@@ -2503,7 +2503,7 @@ function api_g_fijar(tok, list) {
       n++;
     });
     sh.getRange(1, 1, sh.getMaxRows(), 2).setNumberFormat('@');
-    gWrite_(GS.FIJ, rows);
+    gWrite_(GS.FIJ, rows); bumpKey_('cmx');
     log_(u, 'Gestión: fijar códigos', '', n + ' código(s) fijado(s)', u.dev);
     return { ok: true, fij: gFij_() };
   });
@@ -2513,17 +2513,36 @@ function gFijVivos_() {
   var live = {}; rows_(SH.REG, NREG).forEach(function (r) { var o = regOut_(r); if (o.id && !o.del) live[o.id] = 1; });
   return gRows_(GS.FIJ).filter(function (r) { var m = /^REG:([^:]+):\d+$/.exec(str_(r[0]).trim()); return !m || /^x\d+$/.test(m[1]) || live[m[1]]; });
 }
-/** Último correlativo conocido de una familia (inventario anterior, códigos agregados y bienes ya fijados). Solo lectura. */
+/** Mapa {familia: último correlativo} de todas las familias (inventario anterior, códigos agregados y bienes ya fijados de registros vivos).
+ *  Lee solo las columnas necesarias (no hojas completas) y se guarda en caché; cambia de clave cuando se fija, libera o corrige (cmx), o cambian los datos (gver/ver). */
+function corrMapa_() {
+  var key = 'cmx' + getKey_('cmx') + '_' + getKey_('gver') + '_' + ver_(), c = cache_(), hit = c.get(key);
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  var mx = {};
+  function ver(v) { var m = /^\d{5}-(\d{4})-(\d{4})$/.exec(str_(v).trim()); if (m) { var k = parseInt(m[2], 10); if (!(mx[m[1]] >= k)) mx[m[1]] = k; } }
+  function col(sh, c, n) { var last = sh.getLastRow(); return last < 2 ? [] : sh.getRange(2, c, last - 1, n || 1).getValues(); }
+  col(gSheet_(GS.INV), 1).forEach(function (r) { ver(r[0]); });
+  col(gSheet_(GS.EXT), 1).forEach(function (r) { ver(r[0]); });
+  var rg = ss_().getSheetByName(SH.REG), live = {};
+  if (rg) { var ids = col(rg, 1), del = col(rg, 27); ids.forEach(function (r, i) { var id = str_(r[0]); if (id && !str_(del[i] && del[i][0])) live[id] = 1; }); }
+  col(gSheet_(GS.FIJ), 1, 2).forEach(function (r) {
+    var m = /^REG:([^:]+):\d+$/.exec(str_(r[0]).trim());
+    if (!m || /^x\d+$/.test(m[1]) || live[m[1]]) ver(r[1]);
+  });
+  try { c.put(key, JSON.stringify(mx), 21600); } catch (e) {}
+  return mx;
+}
+/** Todos los últimos correlativos de una vez (la pantalla los pide al abrir y los usa sin esperar). Solo lectura. */
+function api_g_corrMaxAll(tok) {
+  auth_(tok, 'Supervisor');
+  return { max: corrMapa_(), t: Date.now() };
+}
+/** Último correlativo conocido de una familia. Solo lectura. */
 function api_g_corrMax(tok, blk) {
   auth_(tok, 'Supervisor');
   blk = String(blk || '').trim();
   if (!/^\d{4}$/.test(blk)) throw valErr_('Familia no válida.');
-  var mx = 0, n = 0;
-  function ver(c) { c = str_(c).trim(); var m = /^\d{5}-(\d{4})-(\d{4})$/.exec(c); if (m && m[1] === blk) { n++; var k = parseInt(m[2], 10); if (k > mx) mx = k; } }
-  gRows_(GS.INV).forEach(function (r) { ver(r[0]); });
-  gRows_(GS.EXT).forEach(function (r) { ver(r[0]); });
-  gFijVivos_().forEach(function (r) { ver(r[1]); });
-  return { blk: blk, max: mx, n: n };
+  return { blk: blk, max: corrMapa_()[blk] || 0, n: 0 };
 }
 /** Correcciones de conteo: agrega N bienes que faltaron en una ubicación y les fija los códigos que el encargado eligió (rango de correlativos).
  *  Crea un registro nuevo (no toca el original) y deja un código fijado por cada bien. Los códigos deben ser nuevos: ni en el inventario anterior, ni ya fijados, ni agregados. */
@@ -2573,7 +2592,7 @@ function api_g_fijarQuitar(tok, keys) {
   return withLock_(function () {
     var rows = gRows_(GS.FIJ), antes = rows.length, set = {};
     if (keys !== 'todo') { (keys || []).forEach(function (k) { set[String(k).trim()] = 1; }); rows = rows.filter(function (r) { return !set[str_(r[0]).trim()]; }); } else rows = [];
-    gSheet_(GS.FIJ); gWrite_(GS.FIJ, rows);
+    gSheet_(GS.FIJ); gWrite_(GS.FIJ, rows); bumpKey_('cmx');
     log_(u, 'Gestión: liberar códigos fijados', '', (antes - rows.length) + ' código(s)', u.dev);
     return { ok: true, fij: gFij_() };
   });
