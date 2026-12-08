@@ -99,9 +99,11 @@ Object.assign(ACT, {
     try {
       const o = await api('api_g_corregir', { ubic: r.v.u, blk: r.blk, bien: corrNom(r.blk), n: r.n, cal: r.v.cal, codes: r.codes, nota: r.v.nota });
       D.fij = o.fij; await fastRefresh().catch(() => {}); recompute(); render();
+      try { if (UI.rot) rotCargar(true); } catch (e) { /* el estado de Rotular se refresca solo */ }
       CORR.ult = { u: r.v.u, blk: r.blk, nom: corrNom(r.blk), codes: r.codes };
       modal(`<h2>✓ Corrección guardada</h2><p>Se agregaron <b>${fmtN(r.n)}</b> bien(es) a <b>${esc(r.v.u)}</b> con los códigos <span class="mono">${esc(r.codes[0])}</span> → <span class="mono">${esc(r.codes[r.n - 1])}</span>, ya fijados.</p>
-        <p class="hint">Créelos en SIGES con esos códigos. Aparecen como NUEVO en <b>Cargo masivo SIGES</b>; ahí (o con el botón de importar códigos ya cargados) los marca como cargados. Luego republique el aula en Rotulado.</p>
+        <p class="hint">Créelos en SIGES con esos códigos. Aparecen como NUEVO en <b>Cargo masivo SIGES</b>; ahí (o con el botón de importar códigos ya cargados) los marca como cargados.</p>
+        <p class="hint">${o.rot === 'ok' ? '✓ Ya aparecen en <b>Captura › Rotular</b> de esa aula; no hay que republicar nada.' : String(o.rot || '').indexOf('cerrada') === 0 ? '⚠ El aula está ' + (o.rot === 'cerrada:completada' ? 'cerrada' : 'en revisión') + ': los códigos ya están en su plan, pero hay que reabrirla en Rotular para escribirlos.' : o.rot === 'sin plan' ? 'Esa aula aún no está publicada en Rotular: saldrán al publicarla.' : 'Se guardó, pero no se pudo agregar a Rotular al instante: aparecerá cuando se republique el aula.'}</p>
         <div class="acts"><button class="btn" type="button" data-act="corrCopiar">Copiar códigos</button><button class="btn" type="button" data-act="corrCsv">Descargar CSV</button><button class="btn pri" data-close type="button">Listo</button></div>`);
     } catch (e) { toast(errMsg(e), true); const b2 = $('#corrBtn'); if (b2) { b2.disabled = false; corrCalc(); } }
     finally { CORR.busy = false; }

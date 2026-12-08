@@ -860,11 +860,12 @@ async function corrGuardar(){
   const u=curUbic(), c=CAT.get(r.blk), btn=$('#corrBtn');
   CORR.busy=true; btn.disabled=true; btn.textContent='Guardando…';
   try{
-    await rawRunT(40000,'api_g_corregir',TOKEN,{ubic:u,blk:r.blk,bien:c?c.d:'',n:r.n,cal:corrQ('c')==='r'?'r':'b',codes:r.codes,nota:corrQ('n')});
-    CORR.ult={u,blk:r.blk,d:c?c.d:'',codes:r.codes}; try{ const last=parseInt(r.codes[r.n-1].split('-')[2],10)||0; CORR.all=CORR.all||{}; if(last>(CORR.all[r.blk]||0)) CORR.all[r.blk]=last; LS.set('corrAll',{t:CORR.allT||Date.now(),m:CORR.all}); corrWarm(true); }catch(e){}
+    const resp=await rawRunT(40000,'api_g_corregir',TOKEN,{ubic:u,blk:r.blk,bien:c?c.d:'',n:r.n,cal:corrQ('c')==='r'?'r':'b',codes:r.codes,nota:corrQ('n')});
+    CORR.ult={u,blk:r.blk,d:c?c.d:'',codes:r.codes}; CORR.rot=(resp&&resp.rot)||''; if(CORR.rot==='ok'&&ROT.u===u) run('api_rot_ubic',u).then(d=>{ if(ROT.u===u){ ROT.data=d; rotRender(); } }).catch(()=>{}); try{ const last=parseInt(r.codes[r.n-1].split('-')[2],10)||0; CORR.all=CORR.all||{}; if(last>(CORR.all[r.blk]||0)) CORR.all[r.blk]=last; LS.set('corrAll',{t:CORR.allT||Date.now(),m:CORR.all}); corrWarm(true); }catch(e){}
     $('#modalBody').innerHTML=`<div class="sec-h"><h2>✓ Corrección guardada</h2><span class="spacer"></span><button type="button" class="btn ghost sm" data-close>Cerrar</button></div>
       <p>Se agregaron <b>${r.n}</b> bien(es) a <b>${esc(u)}</b> con los códigos <span class="mono">${r.codes[0]}</span> → <span class="mono">${r.codes[r.n-1]}</span>, ya fijados.</p>
-      <p class="hint">Créelos en SIGES con esos códigos. En Gestión aparecen como NUEVO en Cargo masivo SIGES. Luego republique el aula en Gestión › Rotulado.</p>
+      <p class="hint">Créelos en SIGES con esos códigos. En Gestión aparecen como NUEVO en Cargo masivo SIGES.</p>
+      <p class="hint">${CORR.rot==='ok'?'✓ Ya aparecen en <b>Rotular</b> de esta aula; no hay que republicar nada.':CORR.rot&&CORR.rot.indexOf('cerrada')===0?'⚠ El aula está '+(CORR.rot==='cerrada:completada'?'cerrada':'en revisión')+': los códigos ya están en su plan, pero reábrala en Rotular para escribirlos.':CORR.rot==='sin plan'?'Esta aula aún no está publicada en Rotular: saldrán al publicarla en Gestión › Rotulado.':'Se guardó, pero no se pudo agregar a Rotular al instante: aparecerá cuando Gestión republique el aula (Gestión › Rotulado).'}</p>
       <div class="row"><button type="button" class="btn" data-corr="copy">Copiar códigos</button><button type="button" class="btn" data-corr="csv">Descargar CSV</button><button type="button" class="btn primary" data-close>Listo</button></div>`;
     sync().catch(()=>{});
   }catch(e){ toast(errMsg(e)); btn.disabled=false; corrCalc(); }

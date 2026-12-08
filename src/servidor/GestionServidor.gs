@@ -1079,6 +1079,24 @@ function api_g_corrMax(tok, blk) {
   if (!/^\d{4}$/.test(blk)) throw valErr_('Familia no válida.');
   return { blk: blk, max: corrMapa_()[blk] || 0, n: 0 };
 }
+/** Corrección de conteo: agrega al plan YA publicado del aula los bienes nuevos, en el mismo momento (sin esperar a Gestión). Si el aula no está publicada no hace nada (saldrá al publicarla).
+ *  El avance no se toca. Devuelve 'ok', 'sin plan', 'grande', 'cerrada:revision|completada' o 'error'. Llamar dentro del candado. */
+function rotAnexarCorr_(u, ubic, blk, bien, codes, nota) {
+  var pf = rotPlanFila_(ubic); if (!pf) return 'sin plan';
+  var gr = rotGrupos_(pf.r), d = String(bien || '').replace(/^\d{4}\s*-\s*/, '').replace(/^(🔒|↺)\s*/, '').trim().slice(0, 90) || blk, g = null, mx = 0;
+  gr.forEach(function (x) { var m = /^g(\d+)$/.exec(String(x.k || '')); if (m && +m[1] > mx) mx = +m[1]; if (!g && String(x.b) === blk && String(x.d) === d && !x.m && x.a === 'escribir') g = x; });
+  if (!g) { g = { k: 'g' + (mx + 1), b: blk, d: d, q: '', a: 'escribir', m: 0, f: '', c: [] }; gr.push(g); }
+  codes.forEach(function (c) { if (g.c.indexOf(c) < 0) g.c.push(c); });
+  g.c.sort();
+  if (nota) { g.o = g.o || {}; codes.forEach(function (c) { g.o[c] = String(nota).slice(0, 120); }); }
+  gr = rotValida_(gr);
+  var n = 0; gr.forEach(function (x) { n += x.c.length; });
+  var js = JSON.stringify(gr); if (js.length > 48000) return 'grande';
+  gSheet_(GS.ROP).getRange(pf.row + 2, 1, 1, 5).setValues([[str_(pf.r[0]), new Date(), u.nombre, n, js]]);
+  var rv = '', k = norm_(ubic);
+  rotAvRows_().forEach(function (a) { if (norm_(a.u) === k && a.c === ROT_REV && (a.e === 'revision' || a.e === 'completada')) rv = a.e; });
+  return rv ? 'cerrada:' + rv : 'ok';
+}
 /** Correcciones de conteo: agrega N bienes que faltaron en una ubicación y les fija los códigos que el encargado eligió (rango de correlativos).
  *  Crea un registro nuevo (no toca el original) y deja un código fijado por cada bien. Los códigos deben ser nuevos: ni en el inventario anterior, ni ya fijados, ni agregados. */
 function api_g_corregir(tok, o) {
@@ -1117,8 +1135,9 @@ function api_g_corregir(tok, o) {
     shF.getRange(1, 1, shF.getMaxRows(), 2).setNumberFormat('@');
     gWrite_(GS.FIJ, fj);
     log_(u, 'Corrección de conteo', id, ubic + ' · ' + blk + ' · +' + n + ' bienes · ' + codes[0] + ' → ' + codes[n - 1], u.dev);
-    bump_();
-    return { ok: true, id: id, codes: codes, fij: gFij_() };
+    bump_(); bumpKey_('cmx');
+    var rot = 'error'; try { rot = rotAnexarCorr_(u, ubic, blk, bien, codes, String(o.nota || '').trim()); } catch (e) {}   // aparece en Captura › Rotular al instante
+    return { ok: true, id: id, codes: codes, fij: gFij_(), rot: rot };
   });
 }
 /** Libera códigos fijados. keys = ['REG:id:n', ...] o 'todo'. */

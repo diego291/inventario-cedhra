@@ -177,6 +177,7 @@ async function rotAuto() {
   const sigs = rotSigs(), cand = [];
   rotData().forEach(x => {
     const e = rotEst(x.u.u); if (!e || !x.plan.listos || rotAlDia(e, x.plan, x.u.u)) return;
+    if (e.n > x.plan.listos && Date.now() - (e.t || 0) < 180000) return;   // publicado hace instantes con más códigos (corrección anexada por el servidor): este equipo aún no recibió el registro; esperar a sincronizar para no pisarlo
     if (e.n > 0 && e.n - x.plan.listos > 3 && x.plan.listos < e.n * 0.8) return;   // caída grande: no se publica sola, queda «Desactualizado» para revisarla a mano
     cand.push(x.u.u);
   });
